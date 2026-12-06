@@ -1,11 +1,22 @@
-local p = game:GetService("Players").LocalPlayer
+local player = game:GetService("Players").LocalPlayer
+local gui = player.PlayerGui:FindFirstChild("SprayGui")
+
 local output = {}
 
-for _, gui in ipairs(p.PlayerGui:GetChildren()) do
-    table.insert(output, gui.Name)
+if gui then
+    table.insert(output, "SprayGui FOUND")
+
+    for _, obj in ipairs(gui:GetDescendants()) do
+        if obj:IsA("GuiButton") or obj:IsA("TextBox") then
+            table.insert(output,
+                obj:GetFullName() .. " | " .. obj.ClassName
+            )
+        end
+    end
+else
+    table.insert(output, "SprayGui not found")
 end
 
 local result = table.concat(output, "\n")
 setclipboard(result)
-
-print("Copied only top-level GUI names.")
+print("SprayGui inspection copied!")
