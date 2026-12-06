@@ -1,21 +1,17 @@
-local Players = game:GetService("Players")
-local player = Players.LocalPlayer
+local RS = game:GetService("ReplicatedStorage")
+local remotes = {}
 
-local function AutoEquipSpray()
-    local character = player.Character or player.CharacterAdded:Wait()
-    local backpack = player:WaitForChild("Backpack")
-
-    local spray = character:FindFirstChild("SprayPaint")
-        or backpack:FindFirstChild("SprayPaint")
-
-    if spray and spray.Parent == backpack then
-        character:WaitForChild("Humanoid"):EquipTool(spray)
+for _, v in ipairs(RS:GetDescendants()) do
+    if v:IsA("RemoteEvent") or v:IsA("RemoteFunction") then
+        table.insert(remotes, v:GetFullName() .. " [" .. v.ClassName .. "]")
     end
 end
 
-AutoEquipSpray()
+local output = table.concat(remotes, "\n")
 
-player.CharacterAdded:Connect(function()
-    task.wait(1)
-    AutoEquipSpray()
-end)
+if setclipboard then
+    setclipboard(output)
+    print("Copied " .. #remotes .. " remotes to clipboard!")
+else
+    warn("Clipboard function not supported by executor.")
+end
