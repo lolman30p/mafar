@@ -1,6 +1,6 @@
-lua
+
 -- MM2 COMPACT SPRAY + FOLLOW GUI
--- Client-side executor script
+-- Client-side script
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -78,11 +78,15 @@ status.TextColor3 = Color3.fromRGB(170, 220, 170)
 -- PLAYER DROPDOWN
 local dropdownOpen = false
 local playerList
-
 local targetButton
+
+-- FIX: Declare targetButton before assigning its callback
 targetButton = makeButton("Select Player  ▼", 32, function()
     dropdownOpen = not dropdownOpen
-    playerList.Visible = dropdownOpen
+
+    if playerList then
+        playerList.Visible = dropdownOpen
+    end
 
     targetButton.Text = dropdownOpen
         and "Select Player  ▲"
@@ -134,6 +138,7 @@ local function refreshPlayers()
     end
 
     task.wait()
+
     playerList.CanvasSize = UDim2.fromOffset(
         0, listLayout.AbsoluteContentSize.Y + 5
     )
@@ -141,6 +146,7 @@ end
 
 refreshPlayers()
 Players.PlayerAdded:Connect(refreshPlayers)
+Players.PlayerRemoving:Connect(refreshPlayers)
 
 -- DECAL INPUT
 local decalBox = Instance.new("TextBox")
@@ -206,7 +212,7 @@ local function startFollow()
     status.Text = "Status: Following target"
 end
 
--- CAMERA STRAIGHT DOWN (6 STUDS)
+-- CAMERA STRAIGHT DOWN: 6 STUDS
 local cameraButton
 
 local function stopCamera()
@@ -218,6 +224,7 @@ local function stopCamera()
     end
 
     local camera = workspace.CurrentCamera
+
     if camera then
         camera.CameraType = Enum.CameraType.Custom
     end
@@ -268,8 +275,9 @@ local function getSprayTool()
 
     if not tool then
         pcall(function()
-            ReplicatedStorage.Remotes.Extras.ReplicateToy:
-                InvokeServer("SprayPaint")
+            ReplicatedStorage.Remotes.Extras.ReplicateToy:InvokeServer(
+                "SprayPaint"
+            )
         end)
 
         task.wait(0.5)
@@ -400,6 +408,7 @@ local function sprayOnce()
     task.wait(0.2)
 
     local sprayGui = player.PlayerGui:FindFirstChild("SprayGui")
+
     if not sprayGui then
         status.Text = "Status: Spray GUI unavailable"
         return false
@@ -468,6 +477,8 @@ local function startSpray()
                 task.wait(1)
             end
         end
+
+        sprayThread = nil
     end)
 
     status.Text = "Status: Spray check running"
@@ -481,6 +492,7 @@ makeButton("Stop Everything", 302, function()
     stopSpray()
     stopFollow()
     stopCamera()
+
     cameraButton.Text = "Camera Down: OFF"
     status.Text = "Status: Stopped"
 end)
@@ -499,6 +511,8 @@ Players.PlayerRemoving:Connect(function(p)
         stopFollow()
         targetButton.Text = "Select Player  ▼"
     end
+
+    task.defer(refreshPlayers)
 end)
 
 -- RESPAWN
