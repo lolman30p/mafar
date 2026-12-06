@@ -1,4 +1,4 @@
-
+lua
 -- MM2 COMPACT SPRAY + FOLLOW GUI
 -- Client-side executor script
 
@@ -79,7 +79,8 @@ status.TextColor3 = Color3.fromRGB(170, 220, 170)
 local dropdownOpen = false
 local playerList
 
-local targetButton = makeButton("Select Player  ▼", 32, function()
+local targetButton
+targetButton = makeButton("Select Player  ▼", 32, function()
     dropdownOpen = not dropdownOpen
     playerList.Visible = dropdownOpen
 
@@ -205,7 +206,7 @@ local function startFollow()
     status.Text = "Status: Following target"
 end
 
--- CAMERA STRAIGHT DOWN
+-- CAMERA STRAIGHT DOWN (6 STUDS)
 local cameraButton
 
 local function stopCamera()
@@ -411,7 +412,6 @@ local function sprayOnce()
 
     status.Text = "Status: Spray action sent"
 
-    -- Allow time for the game to process the action.
     task.wait(0.8)
 
     local character = player.Character
