@@ -3,15 +3,23 @@ local remotes = {}
 
 for _, v in ipairs(RS:GetDescendants()) do
     if v:IsA("RemoteEvent") or v:IsA("RemoteFunction") then
-        table.insert(remotes, v:GetFullName() .. " [" .. v.ClassName .. "]")
+        remotes[#remotes + 1] = v:GetFullName() .. " [" .. v.ClassName .. "]"
     end
 end
 
 local output = table.concat(remotes, "\n")
 
-if setclipboard then
-    setclipboard(output)
-    print("Copied " .. #remotes .. " remotes to clipboard!")
+print("Found remotes:", #remotes)
+
+if #remotes == 0 then
+    warn("No remotes found in ReplicatedStorage!")
 else
-    warn("Clipboard function not supported by executor.")
+    print(output)
+
+    if typeof(setclipboard) == "function" then
+        setclipboard(output)
+        print("Copied to clipboard!")
+    else
+        warn("setclipboard is not supported by your executor.")
+    end
 end
