@@ -1,41 +1,24 @@
-print("MM2 diagnostic starting...")
+local player = game:GetService("Players").LocalPlayer
+local output = {}
 
-local success, err = pcall(function()
-    local Players = game:GetService("Players")
-    local player = Players.LocalPlayer
+for _, gui in ipairs(player.PlayerGui:GetChildren()) do
+    table.insert(output, "\n[" .. gui.Name .. "]")
 
-    assert(player, "LocalPlayer unavailable")
-
-    local output = {}
-
-    local function scan(container, label)
-        if not container then
-            table.insert(output, label .. ": missing")
-            return
-        end
-
-        table.insert(output, label .. ":")
-
-        for _, item in ipairs(container:GetChildren()) do
+    for _, obj in ipairs(gui:GetDescendants()) do
+        if obj:IsA("GuiButton") or obj:IsA("TextLabel") then
             table.insert(output,
-                item.Name .. " | " .. item.ClassName
+                obj:GetFullName() .. " | " .. obj.ClassName ..
+                " | " .. (obj:IsA("TextButton") and obj.Text or "")
             )
         end
     end
+end
 
-    scan(player.Character, "CHARACTER")
-    scan(player:FindFirstChild("Backpack"), "BACKPACK")
+local result = table.concat(output, "\n")
 
-    local result = table.concat(output, "\n")
-
+if setclipboard then
+    setclipboard(result)
+    print("Inventory GUI copied!")
+else
     print(result)
-
-    if typeof(setclipboard) == "function" then
-        setclipboard(result)
-        print("COPIED TO CLIPBOARD")
-    end
-end)
-
-if not success then
-    warn("DIAGNOSTIC ERROR: " .. tostring(err))
 end
