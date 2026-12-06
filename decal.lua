@@ -1,6 +1,6 @@
 
--- MM2 COMPACT SPRAY + FOLLOW GUI
--- Delta / Roblox Lua
+-- MM2 SPRAY + FOLLOW GUI
+-- Improved retry timing and camera height
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,10 +12,15 @@ local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 local DEFAULT_DECAL = "109974231287825"
+
 local sprayRunning = false
 local following = false
 local cameraDown = false
 local selectedPlayer = nil
+
+local CAMERA_HEIGHT = 9
+local CAMERA_FOV = 55
+local MAX_RETRIES = 3
 
 local oldCameraType = camera.CameraType
 local oldCameraSubject = camera.CameraSubject
@@ -35,9 +40,7 @@ frame.BorderSizePixel = 0
 frame.Active = true
 frame.Parent = gui
 
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 8)
-corner.Parent = frame
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
 
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, 0, 0, 32)
@@ -49,35 +52,31 @@ title.TextSize = 14
 title.Parent = frame
 
 local function makeButton(text, y)
-    local button = Instance.new("TextButton")
-    button.Size = UDim2.new(1, -20, 0, 30)
-    button.Position = UDim2.new(0, 10, 0, y)
-    button.BackgroundColor3 = Color3.fromRGB(55, 55, 68)
-    button.TextColor3 = Color3.new(1, 1, 1)
-    button.Font = Enum.Font.Gotham
-    button.TextSize = 12
-    button.Text = text
-    button.Parent = frame
-
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 6)
-    c.Parent = button
-
-    return button
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, -20, 0, 30)
+    b.Position = UDim2.new(0, 10, 0, y)
+    b.BackgroundColor3 = Color3.fromRGB(55, 55, 68)
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.Font = Enum.Font.Gotham
+    b.TextSize = 12
+    b.Text = text
+    b.Parent = frame
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    return b
 end
 
 local function makeLabel(text, y)
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -20, 0, 20)
-    label.Position = UDim2.new(0, 10, 0, y)
-    label.BackgroundTransparency = 1
-    label.Text = text
-    label.TextColor3 = Color3.fromRGB(220, 220, 220)
-    label.Font = Enum.Font.Gotham
-    label.TextSize = 11
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = frame
-    return label
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1, -20, 0, 20)
+    l.Position = UDim2.new(0, 10, 0, y)
+    l.BackgroundTransparency = 1
+    l.Text = text
+    l.TextColor3 = Color3.fromRGB(220, 220, 220)
+    l.Font = Enum.Font.Gotham
+    l.TextSize = 11
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Parent = frame
+    return l
 end
 
 local playerButton = makeButton("Select Player: None", 42)
@@ -89,7 +88,6 @@ playerList.BackgroundColor3 = Color3.fromRGB(35, 35, 43)
 playerList.BorderSizePixel = 0
 playerList.ScrollBarThickness = 4
 playerList.Visible = false
-playerList.CanvasSize = UDim2.new(0, 0, 0, 0)
 playerList.Parent = frame
 
 local listLayout = Instance.new("UIListLayout")
@@ -194,8 +192,12 @@ local function equipSpray()
                 "SprayPaint"
             )
         end)
-        task.wait(0.5)
-        tool = getSprayTool()
+
+        for i = 1, 20 do
+            task.wait(0.25)
+            tool = getSprayTool()
+            if tool then break end
+        end
     end
 
     if not tool then
@@ -208,14 +210,19 @@ local function equipSpray()
         end)
     end
 
-    task.wait(0.25)
+    task.wait(0.5)
     return tool.Parent == character
 end
 
 local function selectDecal()
     local pg = player:FindFirstChild("PlayerGui")
     local sprayGui = pg and pg:FindFirstChild("SprayGui")
-    local main = sprayGui and sprayGui:FindFirstChild("Main")
+
+    if not sprayGui then
+        return false
+    end
+
+    local main = sprayGui:FindFirstChild("Main")
     local add = main and main:FindFirstChild("Container")
     local addFrame = add and add:FindFirstChild("Add")
 
@@ -231,8 +238,10 @@ local function selectDecal()
     end
 
     textBox.Text = decalBox.Text
+    task.wait(0.2)
+
     firesignal(addButton.Activated)
-    task.wait(0.5)
+    task.wait(1)
 
     local scrolling = add:FindFirstChild("Container")
         and add.Container:FindFirstChild("ScrollingFrame")
@@ -246,7 +255,7 @@ local function selectDecal()
             and string.find(item.Image, decalBox.Text, 1, true) then
 
             firesignal(item.Activated)
-            task.wait(0.3)
+            task.wait(0.7)
             return true
         end
     end
@@ -266,9 +275,12 @@ local function tapGround()
     params.FilterType = Enum.RaycastFilterType.Exclude
     params.FilterDescendantsInstances = {character}
 
+    -- Cast down from slightly above the character.
+    local origin = root.Position + Vector3.new(0, 1, 0)
+
     local hit = workspace:Raycast(
-        root.Position,
-        Vector3.new(0, -30, 0),
+        origin,
+        Vector3.new(0, -35, 0),
         params
     )
 
@@ -276,7 +288,12 @@ local function tapGround()
         return false
     end
 
-    local screenPosition = camera:WorldToScreenPoint(hit.Position)
+    local screenPosition, onScreen =
+        camera:WorldToScreenPoint(hit.Position)
+
+    if not onScreen then
+        return false
+    end
 
     VirtualInputManager:SendMouseButtonEvent(
         screenPosition.X,
@@ -287,7 +304,7 @@ local function tapGround()
         0
     )
 
-    task.wait(0.1)
+    task.wait(0.2)
 
     VirtualInputManager:SendMouseButtonEvent(
         screenPosition.X,
@@ -302,40 +319,38 @@ local function tapGround()
 end
 
 local function sprayOnce()
-    status.Text = "Status: Equipping spray..."
+    for attempt = 1, MAX_RETRIES do
+        if not sprayRunning then
+            return false
+        end
 
-    if not equipSpray() then
-        status.Text = "Status: Spray tool unavailable"
-        return false
+        status.Text = "Status: Equipping (" .. attempt .. ")"
+
+        if equipSpray() then
+            status.Text = "Status: Selecting decal..."
+
+            if selectDecal() then
+                status.Text = "Status: Spraying..."
+
+                if tapGround() then
+                    task.wait(1.5)
+
+                    local tool = getSprayTool()
+                    local character = getCharacter()
+
+                    if tool and character and tool.Parent == character then
+                        status.Text = "Status: Spray attempt complete"
+                        return true
+                    end
+                end
+            end
+        end
+
+        status.Text = "Status: Retrying (" .. attempt .. ")"
+        task.wait(1)
     end
 
-    status.Text = "Status: Selecting decal..."
-
-    if not selectDecal() then
-        status.Text = "Status: Could not select decal"
-        return false
-    end
-
-    status.Text = "Status: Spraying..."
-
-    if not tapGround() then
-        status.Text = "Status: No ground detected"
-        return false
-    end
-
-    task.wait(0.8)
-
-    local tool = getSprayTool()
-    local character = getCharacter()
-
-    -- This only checks whether the tool remains equipped.
-    -- It does not confirm server acceptance of the spray.
-    if tool and character and tool.Parent == character then
-        status.Text = "Status: Spray attempt complete"
-        return true
-    end
-
-    status.Text = "Status: Spray check failed"
+    status.Text = "Status: Failed after retries"
     return false
 end
 
@@ -346,13 +361,14 @@ end)
 
 cameraButton.MouseButton1Click:Connect(function()
     cameraDown = not cameraDown
+
     cameraButton.Text = cameraDown
         and "Camera Down: ON"
         or "Camera Down: OFF"
 
     if cameraDown then
         camera.CameraType = Enum.CameraType.Scriptable
-        camera.FieldOfView = 55
+        camera.FieldOfView = CAMERA_FOV
     else
         camera.CameraType = oldCameraType
         camera.CameraSubject = oldCameraSubject
@@ -374,7 +390,8 @@ RunService.Heartbeat:Connect(function()
         local root = getRoot(getCharacter())
 
         if root then
-            local cameraPosition = root.Position + Vector3.new(0, 7, 0)
+            local cameraPosition =
+                root.Position + Vector3.new(0, CAMERA_HEIGHT, 0)
 
             camera.CFrame = CFrame.lookAt(
                 cameraPosition,
@@ -397,9 +414,11 @@ sprayButton.MouseButton1Click:Connect(function()
             while sprayRunning do
                 local success = sprayOnce()
 
-                if success then
-                    status.Text = "Status: Resetting..."
-                    task.wait(0.3)
+                if success and sprayRunning then
+                    status.Text = "Status: Waiting before reset..."
+                    task.wait(2)
+
+                    if not sprayRunning then break end
 
                     local character = getCharacter()
                     local humanoid = character
@@ -409,7 +428,7 @@ sprayButton.MouseButton1Click:Connect(function()
                         humanoid.Health = 0
                     end
 
-                    task.wait(2)
+                    task.wait(3)
                 else
                     task.wait(1)
                 end
