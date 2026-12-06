@@ -242,7 +242,7 @@ cameraButton = makeButton("Camera Down: OFF", 204, function()
             camera.CameraType = Enum.CameraType.Scriptable
 
             local cameraPosition =
-                root.Position + Vector3.new(0, 20, 0)
+                root.Position + Vector3.new(0, 11, 0)
 
             camera.CFrame = CFrame.lookAt(
                 cameraPosition,
