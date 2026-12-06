@@ -1,25 +1,15 @@
-local RS = game:GetService("ReplicatedStorage")
-local remotes = {}
+local remote = game:GetService("ReplicatedStorage")
+    .Remotes.Inventory.Equip
 
-for _, v in ipairs(RS:GetDescendants()) do
-    if v:IsA("RemoteEvent") or v:IsA("RemoteFunction") then
-        remotes[#remotes + 1] = v:GetFullName() .. " [" .. v.ClassName .. "]"
+local old
+old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+    local method = getnamecallmethod()
+
+    if self == remote and method == "FireServer" then
+        print("EQUIP ARGUMENTS:", ...)
     end
-end
 
-local output = table.concat(remotes, "\n")
+    return old(self, ...)
+end))
 
-print("Found remotes:", #remotes)
-
-if #remotes == 0 then
-    warn("No remotes found in ReplicatedStorage!")
-else
-    print(output)
-
-    if typeof(setclipboard) == "function" then
-        setclipboard(output)
-        print("Copied to clipboard!")
-    else
-        warn("setclipboard is not supported by your executor.")
-    end
-end
+print("Monitoring Equip remote. Now press Equip on Spray Paint.")
