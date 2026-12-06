@@ -1,31 +1,41 @@
-local p = game:GetService("Players").LocalPlayer
-local c = p.Character
-local b = p:FindFirstChild("Backpack")
+print("MM2 diagnostic starting...")
 
-local output = {}
+local success, err = pcall(function()
+    local Players = game:GetService("Players")
+    local player = Players.LocalPlayer
 
-local function scan(container, location)
-    if not container then return end
+    assert(player, "LocalPlayer unavailable")
 
-    for _, v in ipairs(container:GetChildren()) do
-        if v.Name:lower():find("spray") then
+    local output = {}
+
+    local function scan(container, label)
+        if not container then
+            table.insert(output, label .. ": missing")
+            return
+        end
+
+        table.insert(output, label .. ":")
+
+        for _, item in ipairs(container:GetChildren()) do
             table.insert(output,
-                location .. " | " ..
-                v.Name .. " | " ..
-                v.ClassName
+                item.Name .. " | " .. item.ClassName
             )
         end
     end
+
+    scan(player.Character, "CHARACTER")
+    scan(player:FindFirstChild("Backpack"), "BACKPACK")
+
+    local result = table.concat(output, "\n")
+
+    print(result)
+
+    if typeof(setclipboard) == "function" then
+        setclipboard(result)
+        print("COPIED TO CLIPBOARD")
+    end
+end)
+
+if not success then
+    warn("DIAGNOSTIC ERROR: " .. tostring(err))
 end
-
-scan(c, "Character")
-scan(b, "Backpack")
-
-local result = table.concat(output, "\n")
-
-if setclipboard then
-    setclipboard(result)
-end
-
-print(result)
-print("Copied to clipboard!")
