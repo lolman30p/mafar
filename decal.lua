@@ -91,7 +91,7 @@ end)
 
 playerList = Instance.new("ScrollingFrame")
 playerList.Size = UDim2.new(1, -16, 0, 100)
-playerList. = UDim2.fromOffset(8, 62)
+playerList.Position = UDim2.fromOffset(8, 62)
 playerList.BackgroundColor3 = Color3.fromRGB(38, 38, 48)
 playerList.BorderSizePixel = 0
 playerList.ScrollBarThickness = 4
@@ -144,7 +144,7 @@ Players.PlayerAdded:Connect(refreshPlayers)
 -- DECAL INPUT
 local decalBox = Instance.new("TextBox")
 decalBox.Size = UDim2.new(1, -16, 0, 27)
-decalBox. = UDim2.fromOffset(8, 170)
+decalBox.Position = UDim2.fromOffset(8, 170)
 decalBox.BackgroundColor3 = Color3.fromRGB(42, 42, 52)
 decalBox.TextColor3 = Color3.new(1, 1, 1)
 decalBox.PlaceholderText = "Decal ID"
@@ -241,7 +241,7 @@ cameraButton = makeButton("Camera Down: OFF", 204, function()
         if camera and root then
             camera.CameraType = Enum.CameraType.Scriptable
 
-            local camera =
+            local cameraPosition =
                 root.Position + Vector3.new(0, 6, 0)
 
             camera.CFrame = CFrame.lookAt(
