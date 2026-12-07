@@ -1,4 +1,4 @@
--- MM2 WELD-UNDER + FORCED FLOOR CAM + REAL TAP (no FireServer)
+-- MM2 SPRAY + WELD (updated: aim offset, cooldown guard, verify + retry, no FireServer)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -7,11 +7,16 @@ local UIS = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local selectedTarget
-local decalId = "109974231287825"
+local decalId = "99383394237713"
 local sprayRunning = false
 local attaching = false
 local noclip = true
 local underY = -3.0
+
+local SPRAY_CD = 5.0
+local AIM_OFFSET = 0.8
+local lastSprayAt = -999
+local sprayHits = 0
 
 local attachConn, noclipConn, sprayThread, floorCamConn
 local cachedItem, cachedFor
@@ -24,6 +29,16 @@ local function setStatus(t)
         statusLabel.Text = "Status: " .. tostring(t)
     end
 end
+
+workspace.DescendantAdded:Connect(function(inst)
+    if inst:IsA("BasePart") and inst.Name == "Spray" then
+        local char = player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not root or (inst.Position - root.Position).Magnitude < 25 then
+            sprayHits = sprayHits + 1
+        end
+    end
+end)
 
 local function attach(part, targetPart)
     pcall(function()
@@ -126,9 +141,8 @@ makeLabel("MM2 Spray + Weld", 5, 22)
 statusLabel = makeLabel("Status: Ready", 378, 24)
 statusLabel.TextColor3 = Color3.fromRGB(170, 220, 170)
 
--- Player dropdown
+-- Player list
 local dropdownOpen = false
-
 local playerList = Instance.new("ScrollingFrame")
 playerList.Size = UDim2.new(1, -16, 0, 96)
 playerList.Position = UDim2.fromOffset(8, 60)
@@ -209,7 +223,7 @@ local boxCorner = Instance.new("UICorner")
 boxCorner.CornerRadius = UDim.new(0, 6)
 boxCorner.Parent = decalBox
 
--- Offset adjuster
+-- Offset
 local offsetTitle = Instance.new("TextLabel")
 offsetTitle.Size = UDim2.fromOffset(52, 27)
 offsetTitle.Position = UDim2.fromOffset(8, 190)
@@ -259,7 +273,7 @@ offsetValue.FocusLost:Connect(function()
     updateOffsetLabel()
 end)
 
--- Weld under target
+-- Weld
 stopAttach = function()
     attaching = false
     if attachConn then attachConn:Disconnect(); attachConn = nil end
@@ -432,11 +446,10 @@ local function findAddParts()
     return textBox, addButton, scrolling
 end
 
-local function ensureDecalSelected()
+local function ensureDecalSelected(force)
     local id = tostring(decalId)
     if id == "" then return false end
-    if cachedItem and cachedItem.Parent and cachedFor == id then
-        guiActivate(cachedItem)
+    if not force and cachedItem and cachedItem.Parent and cachedFor == id then
         return true
     end
     cachedItem, cachedFor = nil, nil
@@ -480,10 +493,11 @@ local function ensureDecalSelected()
     if not found then return false end
     cachedItem, cachedFor = found, id
     guiActivate(found)
+    task.wait(0.1)
     return true
 end
 
--- Floor point under target
+-- Floor point directly under the target
 local function floorPointUnderTarget()
     local tChar = selectedTarget and selectedTarget.Character
     local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
@@ -505,11 +519,40 @@ local function floorPointUnderTarget()
     return hit and hit.Position or nil
 end
 
+-- Aim point nudged toward the camera so a tap can't clip a leg/foot
+local function sprayPoint()
+    local P = floorPointUnderTarget()
+    if not P then return nil end
+    local cam = workspace.CurrentCamera
+    if not cam then return P end
+    local dir = cam.CFrame.Position - P
+    dir = Vector3.new(dir.X, 0, dir.Z)
+    if dir.Magnitude < 0.5 then
+        dir = Vector3.new(0, 0, 1)
+    else
+        dir = dir.Unit
+    end
+    local nx = P.X + dir.X * AIM_OFFSET
+    local nz = P.Z + dir.Z * AIM_OFFSET
+    local mChar = player.Character
+    local tChar = selectedTarget and selectedTarget.Character
+    local ignore = {}
+    if mChar then ignore[#ignore + 1] = mChar end
+    if tChar then ignore[#ignore + 1] = tChar end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = ignore
+    params.IgnoreWater = true
+    local hit = workspace:Raycast(Vector3.new(nx, P.Y + 6, nz), Vector3.new(0, -20, 0), params)
+    if hit then return hit.Position end
+    return Vector3.new(nx, P.Y, nz)
+end
+
 -- Forced floor camera
 local function updateFloorCam()
     local cam = workspace.CurrentCamera
     if not cam then return end
-    local P = floorPointUnderTarget()
+    local P = sprayPoint()
     if not P then return end
     local flat = cam.CFrame.Position - P
     flat = Vector3.new(flat.X, 0, flat.Z)
@@ -518,9 +561,9 @@ local function updateFloorCam()
     else
         flat = flat.Unit
     end
-    local C = P + flat * 3 + Vector3.new(0, 3, 0)
+    local C = P + flat * 3 + Vector3.new(0, 3.5, 0)
     cam.CameraType = Enum.CameraType.Scriptable
-    cam.CFrame = CFrame.lookAt(C, P + Vector3.new(0, 0.6, 0))
+    cam.CFrame = CFrame.lookAt(C, P + Vector3.new(0, 0.5, 0))
 end
 
 startFloorCam = function()
@@ -535,7 +578,7 @@ stopFloorCam = function()
     if cam then cam.CameraType = Enum.CameraType.Custom end
 end
 
--- Real tap (touch / mouse, no FireServer)
+-- Real tap (touch / mouse), never FireServer
 local function tapScreen(x, y)
     local usedTouch = false
     if UIS.TouchEnabled and not UIS.MouseEnabled then
@@ -565,12 +608,12 @@ end
 local function tapFloor()
     local cam = workspace.CurrentCamera
     if not cam then return false end
-    local P = floorPointUnderTarget()
+    local P = sprayPoint()
     if not P then return false end
     updateFloorCam()
     task.wait()
     task.wait()
-    P = floorPointUnderTarget() or P
+    P = sprayPoint() or P
     local sp = cam:WorldToScreenPoint(P)
     local vp = cam.ViewportSize
     local x, y = sp.X, sp.Y
@@ -606,14 +649,43 @@ local function waitForAlive(timeout)
     return false
 end
 
+local function waitForSpray(before, timeout)
+    local deadline = os.clock() + (timeout or 1.2)
+    while os.clock() < deadline do
+        if sprayHits > before then return true end
+        task.wait(0.1)
+    end
+    return sprayHits > before
+end
+
+local function tryTap()
+    local before = sprayHits
+    if not tapFloor() then return false end
+    if waitForSpray(before, 1.2) then
+        lastSprayAt = os.clock()
+        return true
+    end
+    return false
+end
+
 local function sprayOnce()
+    local wait = SPRAY_CD - (os.clock() - lastSprayAt)
+    if wait > 0 then task.wait(wait) end
     if not equipSpray() then return false, "spray tool unavailable" end
     task.wait(0.2)
     if not ensureDecalSelected() then return false, "decal select failed" end
     task.wait(0.15)
-    if not tapFloor() then return false, "no floor" end
-    task.wait(0.6)
-    return true
+    if tryTap() then
+        task.wait(0.5)
+        return true
+    end
+    if not ensureDecalSelected(true) then return false, "decal reselect failed" end
+    task.wait(0.2)
+    if tryTap() then
+        task.wait(0.5)
+        return true
+    end
+    return false, "no spray placed"
 end
 
 stopSpray = function()
@@ -660,7 +732,6 @@ local function startSpray()
     setStatus("Spray running (floor aim)")
 end
 
--- Buttons
 makeButton("Start Spray (Auto Reset)", 284, startSpray)
 
 makeButton("Stop Everything", 316, function()
@@ -676,7 +747,6 @@ makeButton("Close GUI", 348, function()
     gui:Destroy()
 end)
 
--- Respawn
 player.CharacterAdded:Connect(function()
     task.wait(1)
     if sprayRunning then
