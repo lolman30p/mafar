@@ -85,9 +85,9 @@ gui.DisplayOrder = 1000
 gui.Parent = playerGui
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(230, 410)
+frame.Size = UDim2.fromOffset(200, 312)
 -- parked on the left so it never covers the centre of the screen (the tap point)
-frame.Position = UDim2.new(0, 8, 0.5, -205)
+frame.Position = UDim2.new(0, 8, 0.5, -156)
 frame.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
 frame.BorderSizePixel = 0
 frame.Active = true
@@ -99,12 +99,12 @@ corner.Parent = frame
 
 local function makeLabel(text, y, height)
     local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -16, 0, height or 22)
-    label.Position = UDim2.fromOffset(8, y)
+    label.Size = UDim2.new(1, -12, 0, height or 20)
+    label.Position = UDim2.fromOffset(6, y)
     label.BackgroundTransparency = 1
     label.Text = text
     label.TextColor3 = Color3.new(1, 1, 1)
-    label.TextSize = 13
+    label.TextSize = 11
     label.Font = Enum.Font.GothamSemibold
     label.TextXAlignment = Enum.TextXAlignment.Left
     label.Parent = frame
@@ -113,12 +113,12 @@ end
 
 local function makeButton(text, y, callback)
     local button = Instance.new("TextButton")
-    button.Size = UDim2.new(1, -16, 0, 27)
-    button.Position = UDim2.fromOffset(8, y)
+    button.Size = UDim2.new(1, -12, 0, 24)
+    button.Position = UDim2.fromOffset(6, y)
     button.BackgroundColor3 = Color3.fromRGB(55, 65, 90)
     button.TextColor3 = Color3.new(1, 1, 1)
     button.Text = text
-    button.TextSize = 12
+    button.TextSize = 11
     button.Font = Enum.Font.GothamSemibold
     button.Parent = frame
 
@@ -134,14 +134,14 @@ local function makeButton(text, y, callback)
     return button
 end
 
-local function makeMiniButton(text, x, y, w, callback)
+local function makeMiniButton(text, x, y, w, callback, textSize)
     local b = Instance.new("TextButton")
-    b.Size = UDim2.fromOffset(w, 27)
+    b.Size = UDim2.fromOffset(w, 24)
     b.Position = UDim2.fromOffset(x, y)
     b.BackgroundColor3 = Color3.fromRGB(55, 65, 90)
     b.TextColor3 = Color3.new(1, 1, 1)
     b.Text = text
-    b.TextSize = 16
+    b.TextSize = textSize or 14
     b.Font = Enum.Font.GothamBold
     b.Parent = frame
 
@@ -188,40 +188,44 @@ local function guiActivate(obj)
     return ok
 end
 
-local titleLabel = makeLabel("MM2 Spray + Weld", 5, 22)
+local titleLabel = makeLabel("MM2 Spray + Weld", 4, 18)
 titleLabel.ZIndex = 10
 
--- forward-declared so the minimize handler can reach them
+-- forward-declared so the hide/minimize handlers can reach them
 local playerList
 local dropdownOpen = false
+local showTab
 
-statusLabel = makeLabel("Status: Ready", 378, 24)
+statusLabel = makeLabel("Status: Ready", 290, 18)
+statusLabel.TextSize = 10
 statusLabel.TextColor3 = Color3.fromRGB(170, 220, 170)
 
 -- minimize / expand (keeps the panel out of the way without losing state)
 local minimized = false
 local minimizeBtn
+local hideBtn
 
 local function applyMinimized(value)
     minimized = value
     for _, child in ipairs(frame:GetChildren()) do
-        if child ~= titleLabel and child ~= minimizeBtn and child:IsA("GuiObject") then
+        if child ~= titleLabel and child ~= minimizeBtn and child ~= hideBtn
+            and child:IsA("GuiObject") then
             child.Visible = not value
         end
     end
     playerList.Visible = (not value) and dropdownOpen
-    frame.Size = value and UDim2.fromOffset(230, 30) or UDim2.fromOffset(230, 410)
+    frame.Size = value and UDim2.fromOffset(200, 28) or UDim2.fromOffset(200, 312)
     frame.BackgroundTransparency = value and 0.15 or 0
     minimizeBtn.Text = value and "+" or "—"
 end
 
 minimizeBtn = Instance.new("TextButton")
-minimizeBtn.Size = UDim2.fromOffset(24, 20)
-minimizeBtn.Position = UDim2.new(1, -30, 0, 4)
+minimizeBtn.Size = UDim2.fromOffset(20, 18)
+minimizeBtn.Position = UDim2.new(1, -24, 0, 3)
 minimizeBtn.BackgroundColor3 = Color3.fromRGB(70, 80, 105)
 minimizeBtn.TextColor3 = Color3.new(1, 1, 1)
 minimizeBtn.Text = "—"
-minimizeBtn.TextSize = 14
+minimizeBtn.TextSize = 12
 minimizeBtn.Font = Enum.Font.GothamBold
 minimizeBtn.ZIndex = 11
 minimizeBtn.Parent = frame
@@ -234,13 +238,66 @@ minimizeBtn.MouseButton1Click:Connect(function()
     applyMinimized(not minimized)
 end)
 
+-- Hide the whole panel; a small "MM2" tab stays on screen to bring it back
+hideBtn = Instance.new("TextButton")
+hideBtn.Size = UDim2.fromOffset(40, 18)
+hideBtn.Position = UDim2.new(1, -68, 0, 3)
+hideBtn.BackgroundColor3 = Color3.fromRGB(70, 80, 105)
+hideBtn.TextColor3 = Color3.new(1, 1, 1)
+hideBtn.Text = "Hide"
+hideBtn.TextSize = 10
+hideBtn.Font = Enum.Font.GothamBold
+hideBtn.ZIndex = 11
+hideBtn.Parent = frame
+
+local hideCorner = Instance.new("UICorner")
+hideCorner.CornerRadius = UDim.new(0, 5)
+hideCorner.Parent = hideBtn
+
+showTab = Instance.new("TextButton")
+showTab.Size = UDim2.fromOffset(54, 26)
+showTab.Position = UDim2.fromOffset(8, 8)
+showTab.BackgroundColor3 = Color3.fromRGB(55, 65, 90)
+showTab.TextColor3 = Color3.new(1, 1, 1)
+showTab.Text = "MM2"
+showTab.TextSize = 12
+showTab.Font = Enum.Font.GothamBold
+showTab.Visible = false
+showTab.ZIndex = 1000
+showTab.Parent = gui
+
+local tabCorner = Instance.new("UICorner")
+tabCorner.CornerRadius = UDim.new(0, 6)
+tabCorner.Parent = showTab
+
+local function setPanelVisible(value)
+    frame.Visible = value
+    showTab.Visible = not value
+end
+
+hideBtn.MouseButton1Click:Connect(function()
+    setPanelVisible(false)
+end)
+
+showTab.MouseButton1Click:Connect(function()
+    setPanelVisible(true)
+end)
+
+-- RightShift also toggles the panel (handy with a keyboard)
+UIS.InputBegan:Connect(function(input, processed)
+    if processed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        setPanelVisible(not frame.Visible)
+    end
+end)
+
 -- drag by the title strip: works with touch (Frame.Draggable is mouse-only)
 do
     local dragging, dragStart, startAbs
     frame.InputBegan:Connect(function(input)
         local t = input.UserInputType
         if (t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch)
-            and input.Position.Y - frame.AbsolutePosition.Y <= 28 then
+            and input.Position.Y - frame.AbsolutePosition.Y <= 24 then
             dragging = true
             dragStart = input.Position
             startAbs = frame.AbsolutePosition
@@ -269,8 +326,8 @@ end
 
 -- ================= PLAYER DROPDOWN =================
 playerList = Instance.new("ScrollingFrame")
-playerList.Size = UDim2.new(1, -16, 0, 96)
-playerList.Position = UDim2.fromOffset(8, 60)
+playerList.Size = UDim2.new(1, -12, 0, 84)
+playerList.Position = UDim2.fromOffset(6, 56)
 playerList.BackgroundColor3 = Color3.fromRGB(38, 38, 48)
 playerList.BorderSizePixel = 0
 playerList.ScrollBarThickness = 4
@@ -315,7 +372,7 @@ local function refreshPlayers()
     playerList.CanvasSize = UDim2.fromOffset(0, listLayout.AbsoluteContentSize.Y + 5)
 end
 
-targetButton = makeButton("Select Player  ▼", 30, function()
+targetButton = makeButton("Select Player  ▼", 28, function()
     dropdownOpen = not dropdownOpen
     playerList.Visible = dropdownOpen
     targetButton.Text = dropdownOpen
@@ -336,13 +393,13 @@ end)
 
 -- ================= DECAL INPUT =================
 local decalBox = Instance.new("TextBox")
-decalBox.Size = UDim2.new(1, -16, 0, 27)
-decalBox.Position = UDim2.fromOffset(8, 160)
+decalBox.Size = UDim2.new(1, -12, 0, 24)
+decalBox.Position = UDim2.fromOffset(6, 144)
 decalBox.BackgroundColor3 = Color3.fromRGB(42, 42, 52)
 decalBox.TextColor3 = Color3.new(1, 1, 1)
 decalBox.PlaceholderText = "Decal ID"
 decalBox.Text = decalId
-decalBox.TextSize = 12
+decalBox.TextSize = 11
 decalBox.Font = Enum.Font.Gotham
 decalBox.ClearTextOnFocus = false
 decalBox.Parent = frame
@@ -353,23 +410,23 @@ boxCorner.Parent = decalBox
 
 -- ================= OFFSET ADJUSTER =================
 local offsetTitle = Instance.new("TextLabel")
-offsetTitle.Size = UDim2.fromOffset(52, 27)
-offsetTitle.Position = UDim2.fromOffset(8, 190)
+offsetTitle.Size = UDim2.fromOffset(40, 24)
+offsetTitle.Position = UDim2.fromOffset(6, 172)
 offsetTitle.BackgroundTransparency = 1
 offsetTitle.Text = "Offset:"
 offsetTitle.TextColor3 = Color3.new(1, 1, 1)
-offsetTitle.TextSize = 12
+offsetTitle.TextSize = 11
 offsetTitle.Font = Enum.Font.GothamSemibold
 offsetTitle.TextXAlignment = Enum.TextXAlignment.Left
 offsetTitle.Parent = frame
 
 local offsetValue = Instance.new("TextBox")
-offsetValue.Size = UDim2.fromOffset(56, 27)
-offsetValue.Position = UDim2.fromOffset(112, 190)
+offsetValue.Size = UDim2.fromOffset(80, 24)
+offsetValue.Position = UDim2.fromOffset(80, 172)
 offsetValue.BackgroundColor3 = Color3.fromRGB(42, 42, 52)
 offsetValue.TextColor3 = Color3.new(1, 1, 1)
 offsetValue.Text = string.format("%.2f", underY)
-offsetValue.TextSize = 12
+offsetValue.TextSize = 11
 offsetValue.Font = Enum.Font.Gotham
 offsetValue.ClearTextOnFocus = false
 offsetValue.Parent = frame
@@ -388,8 +445,8 @@ local function changeOffset(delta)
     setStatus("Offset: " .. string.format("%.2f", underY))
 end
 
-makeMiniButton("-", 62, 190, 44, function() changeOffset(-0.25) end)
-makeMiniButton("+", 172, 190, 50, function() changeOffset(0.25) end)
+makeMiniButton("-", 48, 172, 30, function() changeOffset(-0.25) end)
+makeMiniButton("+", 162, 172, 32, function() changeOffset(0.25) end)
 
 offsetValue.FocusLost:Connect(function()
     local n = tonumber(offsetValue.Text)
@@ -416,7 +473,7 @@ stopAttach = function()
             root.AssemblyAngularVelocity = Vector3.zero
         end)
     end
-    if attachButton then attachButton.Text = "Weld Under Target: OFF" end
+    if attachButton then attachButton.Text = "Weld Under: OFF" end
 end
 
 local function startAttach()
@@ -445,19 +502,19 @@ local function startAttach()
         end)
     end)
 
-    if attachButton then attachButton.Text = "Weld Under Target: ON" end
+    if attachButton then attachButton.Text = "Weld Under: ON" end
     setStatus("Welded under " .. selectedTarget.Name)
     return true
 end
 
-attachButton = makeButton("Weld Under Target: OFF", 220, function()
+attachButton = makeMiniButton("Weld Under: OFF", 6, 200, 91, function()
     if attaching then
         stopAttach()
         setStatus("Detached")
     else
         startAttach()
     end
-end)
+end, 10)
 
 -- ================= NOCLIP =================
 local function startNoclip()
@@ -477,7 +534,7 @@ local function stopNoclip()
     if noclipConn then noclipConn:Disconnect(); noclipConn = nil end
 end
 
-local noclipButton = makeButton("Noclip: ON", 252, function()
+local noclipButton = makeMiniButton("Noclip: ON", 103, 200, 91, function()
     if noclip then
         noclip = false
         stopNoclip()
@@ -487,7 +544,7 @@ local noclipButton = makeButton("Noclip: ON", 252, function()
         startNoclip()
         noclipButton.Text = "Noclip: ON"
     end
-end)
+end, 10)
 
 -- ================= SPRAY TOOL =================
 local function getSprayTool()
@@ -789,7 +846,7 @@ local function tapFloor()
 
     -- only our panel is hidden, and only for the instant of the tap
     local hid = false
-    if insideFrame(x, y) then
+    if frame.Visible and insideFrame(x, y) then
         frame.Visible = false
         hid = true
         RunService.RenderStepped:Wait()
@@ -943,20 +1000,24 @@ local function startSpray()
 end
 
 -- ================= ACTION BUTTONS =================
-makeButton("Start Spray (Auto Reset)", 284, startSpray)
+local startButton = makeButton("Start Spray (Auto Reset)", 228, startSpray)
+startButton.Size = UDim2.new(1, -12, 0, 28)
+startButton.BackgroundColor3 = Color3.fromRGB(45, 120, 70)
 
-makeButton("Stop Everything", 316, function()
+local stopButton = makeMiniButton("Stop", 6, 262, 91, function()
     stopSpray()
     stopAttach()
     setStatus("Stopped")
-end)
+end, 10)
+stopButton.BackgroundColor3 = Color3.fromRGB(120, 62, 62)
 
-makeButton("Close GUI", 348, function()
+local closeButton = makeMiniButton("Close", 103, 262, 91, function()
     stopSpray()
     stopAttach()
     stopNoclip()
     gui:Destroy()
-end)
+end, 10)
+closeButton.BackgroundColor3 = Color3.fromRGB(85, 60, 60)
 
 -- ================= RESPAWN / ROUND CHANGE =================
 player.CharacterAdded:Connect(function()
