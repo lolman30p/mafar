@@ -1,956 +1,431 @@
-warn("[SprayWeld] loading compact GUI...")
+set={
+    run=true,
+	aup=false,
+	aus=false,
+	aur=false,
+	id=80373024,
+	usr='placeholder',
+    dbgm=true,
+};
+lp=game.Players.LocalPlayer
+fp=nil
+conn=nil
+local wasAup=false
+local underY=-7 -- negative = underneath the target (lower = further down)
 
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local Workspace = game:GetService("Workspace")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local StarterPack = game:GetService("StarterPack")
+dp=function(x)
+if set.dbgm==true then print('cool menu debug output:: '..x)end
+local l=Instance.new('Hint',game.Workspace)
+l.Text='dbg:'..x
+game.Debris:AddItem(l,3)
+end
+dp'basic init variables set; continuing'
 
-local LocalPlayer = Players.LocalPlayer
-if not LocalPlayer then
-	warn("[SprayWeld] LocalPlayer missing")
-	return
+-- weld: makes physics treat your root as attached to the target root
+local function attachPart(part, targetPart)
+    pcall(function()
+        if type(sethiddenproperty) ~= "function" then return end
+        if type(InstanceHandle) == "table" and type(InstanceHandle.new) == "function" then
+            sethiddenproperty(part, "PhysicsRepRootRef", InstanceHandle.new(targetPart or part))
+        end
+    end)
 end
 
-local unpackFn = table.unpack or unpack
-local genv = (type(getgenv) == "function" and getgenv()) or _G
-local DEFAULT_SPRAY_ASSET_ID = 80373024
-
-local state = {
-	target = nil,
-	attach = false,
-	spray = false,
-	autoLoop = false,
-	noclip = true,
-	interval = 0.05,
-	underY = -3.1,
-	spraysPerLife = 8,
-	sprayAssetId = DEFAULT_SPRAY_ASSET_ID,
-}
-
-local attachConn = nil
-local sprayConn = nil
-local noclipConn = nil
-local autoThread = nil
-local sprayAcc = 0
-local savedCF = nil
-local savedPlatform = nil
-local fireCount = 0
-
-local LOG_BUFFER = {}
-local MAX_LOG_LINES = 400
-
-local statusLabel = nil
-local attachBtn = nil
-local sprayBtn = nil
-local autoBtn = nil
-local noclipBtn = nil
-local targetBtn = nil
-local countLabel = nil
-local decalBox = nil
-
-local function pushLog(text)
-	text = tostring(text)
-	LOG_BUFFER[#LOG_BUFFER + 1] = text
-	if #LOG_BUFFER > MAX_LOG_LINES then
-		table.remove(LOG_BUFFER, 1)
-	end
+local function detachPart()
+    local c = lp.Character
+    local hum = c and c:FindFirstChildOfClass('Humanoid')
+    local r = c and c:FindFirstChild('HumanoidRootPart')
+    if hum then pcall(function() hum.PlatformStand = false end) end
+    if r then
+        attachPart(r, r) -- reset weld to self
+        pcall(function()
+            r.AssemblyLinearVelocity = Vector3.zero
+            r.AssemblyAngularVelocity = Vector3.zero
+            r.Velocity = Vector3.zero
+            r.RotVelocity = Vector3.zero
+        end)
+    end
 end
 
-local function setStatus(text)
-	text = tostring(text)
-	pushLog("[status] " .. text)
-	if statusLabel and statusLabel.Parent then
-		statusLabel.Text = text
-	end
+local noclipConn=nil
+local function setNoclip(on)
+    if noclipConn then noclipConn:Disconnect(); noclipConn=nil end
+    if not on then return end
+    noclipConn = game:service'RunService'.Stepped:Connect(function()
+        local c = lp.Character
+        if not c then return end
+        for _,p in ipairs(c:GetDescendants()) do
+            if p:IsA('BasePart') then
+                p.CanCollide = false
+            end
+        end
+    end)
 end
 
-local function refreshUI()
-	if targetBtn and targetBtn.Parent then
-		targetBtn.Text = "Target: " .. (state.target and (tostring(state.target.DisplayName or state.target.Name) .. " (@" .. state.target.Name .. ")") or "none")
-	end
-	if attachBtn and attachBtn.Parent then
-		attachBtn.Text = "Attach Under Target: " .. (state.attach and "ON" or "OFF")
-		attachBtn.BackgroundColor3 = state.attach and Color3.fromRGB(35, 120, 65) or Color3.fromRGB(45, 45, 52)
-	end
-	if sprayBtn and sprayBtn.Parent then
-		sprayBtn.Text = "Spray Under Target: " .. (state.spray and "ON" or "OFF")
-		sprayBtn.BackgroundColor3 = state.spray and Color3.fromRGB(35, 120, 65) or Color3.fromRGB(45, 45, 52)
-	end
-	if autoBtn and autoBtn.Parent then
-		autoBtn.Text = "Auto Reset + Spam: " .. (state.autoLoop and "ON" or "OFF")
-		autoBtn.BackgroundColor3 = state.autoLoop and Color3.fromRGB(120, 60, 150) or Color3.fromRGB(45, 45, 52)
-	end
-	if noclipBtn and noclipBtn.Parent then
-		noclipBtn.Text = "Noclip: " .. (state.noclip and "ON" or "OFF")
-		noclipBtn.BackgroundColor3 = state.noclip and Color3.fromRGB(35, 120, 65) or Color3.fromRGB(45, 45, 52)
-	end
-	if countLabel and countLabel.Parent then
-		countLabel.Text = "Sprays fired: " .. tostring(fireCount)
-	end
+local ui: ScreenGui = Instance.new('ScreenGui',lp.PlayerGui);
+ui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets;
+ui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
+ui.ResetOnSpawn = false;
+ui.IgnoreGuiInset=true;
+ui.Name = 'ui';
+local Frame: Frame = Instance.new('Frame', ui);
+Frame.Active = true;
+Frame.Draggable=true;-- roblox i dont care that its deprecated
+Frame.BorderColor3 = Color3.fromRGB(0, 0, 0);
+Frame.Size = UDim2.new(0.155959308, 0, 0.302, 0);
+Frame.Position = UDim2.new(0.4, 0, 0.1,0);
+Frame.BackgroundColor3 = Color3.fromRGB(255, 255, 255);
+local pon: TextButton = Instance.new('TextButton', Frame);
+pon.FontFace = Font.new('rbxasset://fonts/families/SourceSansPro.json', Enum.FontWeight.Regular, Enum.FontStyle.Normal);
+pon.TextColor3 = Color3.fromRGB(0, 0, 0);
+pon.BorderColor3 = Color3.fromRGB(0, 0, 0);
+pon.Text = 'on';
+pon.BorderSizePixel=0
+pon.Name = 'pon';
+pon.Position = UDim2.new(0.577819169, 0, 0.208, 0);
+pon.Size = UDim2.new(0.137278602, 0, 0.1, 0);
+pon.TextSize = 14;
+pon.BackgroundColor3 = Color3.fromRGB(0, 255, 51);
+local box0: TextBox = Instance.new('TextBox', Frame);
+box0.CursorPosition = -1;
+box0.TextColor3 = Color3.fromRGB(0, 0, 0);
+box0.BorderColor3 = Color3.fromRGB(0, 0, 0);
+box0.Text = '';
+box0.Size = UDim2.new(0.882851779, 0, 0.14, 0);
+box0.Name = 'box0';
+box0.Position = UDim2.new(0.055917986, 0, 0.628, 0);
+box0.FontFace = Font.new('rbxasset://fonts/families/SourceSansPro.json', Enum.FontWeight.Regular, Enum.FontStyle.Normal);
+box0.PlaceholderText = 'usr';
+box0.TextSize = 14;
+box0.BackgroundColor3 = Color3.fromRGB(255, 255, 255);
+local p_label: TextLabel = Instance.new('TextLabel', Frame);
+p_label.FontFace = Font.new('rbxasset://fonts/families/SourceSansPro.json', Enum.FontWeight.Regular, Enum.FontStyle.Normal);
+p_label.TextColor3 = Color3.fromRGB(0, 0, 0);
+p_label.BorderColor3 = Color3.fromRGB(0, 0, 0);
+p_label.Text = 'attach under';
+p_label.Name = 'p_label';
+p_label.Position = UDim2.new(0.111836113, 0, 0.208, 0);
+p_label.Size = UDim2.new(0.426188141, 0, 0.1, 0);
+p_label.TextSize = 14;
+p_label.BackgroundColor3 = Color3.fromRGB(255, 255, 255);
+local poff: TextButton = Instance.new('TextButton', Frame);
+poff.FontFace = Font.new('rbxasset://fonts/families/SourceSansPro.json', Enum.FontWeight.Regular, Enum.FontStyle.Normal);
+poff.TextColor3 = Color3.fromRGB(255, 255, 255);
+poff.BorderColor3 = Color3.fromRGB(0, 0, 0);
+poff.Text = 'off';
+poff.Name = 'poff';
+poff.BorderSizePixel=1
+poff.Position = UDim2.new(0.745573163, 0, 0.208, 0);
+poff.Size = UDim2.new(0.137278602, 0, 0.1, 0);
+poff.TextSize = 14;
+poff.BackgroundColor3 = Color3.fromRGB(255, 0, 0);
+local soff: TextButton = Instance.new('TextButton', Frame);
+soff.FontFace = Font.new('rbxasset://fonts/families/SourceSansPro.json', Enum.FontWeight.Regular, Enum.FontStyle.Normal);
+soff.TextColor3 = Color3.fromRGB(255, 255, 255);
+soff.BorderColor3 = Color3.fromRGB(0, 0, 0);
+soff.BorderSizePixel=1
+soff.Text = 'off';
+soff.Name = 'soff';
+soff.Position = UDim2.new(0.745573163, 0, 0.352, 0);
+soff.Size = UDim2.new(0.137278602, 0, 0.1, 0);
+soff.TextSize = 14;
+soff.BackgroundColor3 = Color3.fromRGB(255, 0, 0);
+local son: TextButton = Instance.new('TextButton', Frame);
+son.FontFace = Font.new('rbxasset://fonts/families/SourceSansPro.json', Enum.FontWeight.Regular, Enum.FontStyle.Normal);
+son.TextColor3 = Color3.fromRGB(0, 0, 0);
+son.BorderColor3 = Color3.fromRGB(0, 0, 0);
+son.Text = 'on';
+son.BorderSizePixel=0
+son.Name = 'son';
+son.Position = UDim2.new(0.577819169, 0, 0.352, 0);
+son.Size = UDim2.new(0.137278602, 0, 0.1, 0);
+son.TextSize = 14;
+son.BackgroundColor3 = Color3.fromRGB(0, 255, 51);
+local s_label: TextLabel = Instance.new('TextLabel', Frame);
+s_label.FontFace = Font.new('rbxasset://fonts/families/SourceSansPro.json', Enum.FontWeight.Regular, Enum.FontStyle.Normal);
+s_label.TextColor3 = Color3.fromRGB(0, 0, 0);
+s_label.BorderColor3 = Color3.fromRGB(0, 0, 0);
+s_label.Text = 'auto spray';
+s_label.Name = 's_label';
+s_label.Position = UDim2.new(0.111836113, 0, 0.352, 0);
+s_label.Size = UDim2.new(0.426188141, 0, 0.1, 0);
+s_label.TextSize = 14;
+s_label.BackgroundColor3 = Color3.fromRGB(255, 255, 255);
+local r_label: TextLabel = Instance.new('TextLabel', Frame);
+r_label.FontFace = Font.new('rbxasset://fonts/families/SourceSansPro.json', Enum.FontWeight.Regular, Enum.FontStyle.Normal);
+r_label.TextColor3 = Color3.fromRGB(0, 0, 0);
+r_label.BorderColor3 = Color3.fromRGB(0, 0, 0);
+r_label.Text = 'auto respawn';
+r_label.Name = 'r_label';
+r_label.Position = UDim2.new(0.111836113, 0, 0.488, 0);
+r_label.Size = UDim2.new(0.426188141, 0, 0.1, 0);
+r_label.TextSize = 14;
+r_label.BackgroundColor3 = Color3.fromRGB(255, 255, 255);
+local ron: TextButton = Instance.new('TextButton', Frame);
+ron.FontFace = Font.new('rbxasset://fonts/families/SourceSansPro.json', Enum.FontWeight.Regular, Enum.FontStyle.Normal);
+ron.TextColor3 = Color3.fromRGB(0, 0, 0);
+ron.BorderColor3 = Color3.fromRGB(0, 0, 0);
+ron.Text = 'on';
+ron.BorderSizePixel=0
+ron.Name = 'ron';
+ron.Position = UDim2.new(0.577819169, 0, 0.488, 0);
+ron.Size = UDim2.new(0.137278602, 0, 0.1, 0);
+ron.TextSize = 14;
+ron.BackgroundColor3 = Color3.fromRGB(0, 255, 51);
+local roff: TextButton = Instance.new('TextButton', Frame);
+roff.FontFace = Font.new('rbxasset://fonts/families/SourceSansPro.json', Enum.FontWeight.Regular, Enum.FontStyle.Normal);
+roff.TextColor3 = Color3.fromRGB(255, 255, 255);
+roff.BorderColor3 = Color3.fromRGB(0, 0, 0);
+roff.Text = 'off';
+roff.Name = 'roff';
+roff.BorderSizePixel=1
+roff.Position = UDim2.new(0.745573163, 0, 0.488, 0);
+roff.Size = UDim2.new(0.137278602, 0, 0.1, 0);
+roff.TextSize = 14;
+roff.BackgroundColor3 = Color3.fromRGB(255, 0, 0);
+local box1: TextBox = Instance.new('TextBox', Frame);
+box1.CursorPosition = -1;
+box1.TextColor3 = Color3.fromRGB(0, 0, 0);
+box1.BorderColor3 = Color3.fromRGB(0, 0, 0);
+box1.Text = tostring(set.id);
+box1.Size = UDim2.new(0.882851779, 0, 0.148, 0);
+box1.Name = 'box1';
+box1.Position = UDim2.new(0.055917986, 0, 0.811, 0);
+box1.FontFace = Font.new('rbxasset://fonts/families/SourceSansPro.json', Enum.FontWeight.Regular, Enum.FontStyle.Normal);
+box1.PlaceholderText = 'id';
+box1.TextSize = 14;
+box1.BackgroundColor3 = Color3.fromRGB(255, 255, 255);
+local menu_label: TextLabel = Instance.new('TextLabel', Frame);
+menu_label.FontFace = Font.new('rbxasset://fonts/families/SourceSansPro.json', Enum.FontWeight.Regular, Enum.FontStyle.Normal);
+menu_label.TextColor3 = Color3.fromRGB(0, 0, 0);
+menu_label.BorderColor3 = Color3.fromRGB(0, 0, 0);
+menu_label.Text = 'menu';
+menu_label.Size = UDim2.new(1.004659653, 0, 0.079, 0);
+menu_label.Name = 'menu_label';
+menu_label.Position = UDim2.new(2.84e-07, 0, -0.005, 0);
+menu_label.Selectable = true;
+menu_label.Active = true;
+menu_label.TextSize = 14;
+menu_label.BackgroundColor3 = Color3.fromRGB(226, 226, 226);
+local close_ui: TextButton = Instance.new('TextButton', Frame);
+close_ui.FontFace = Font.new('rbxasset://fonts/families/SourceSansPro.json', Enum.FontWeight.Regular, Enum.FontStyle.Normal);
+close_ui.TextColor3 = Color3.fromRGB(255, 255, 255);
+close_ui.BorderColor3 = Color3.fromRGB(0, 0, 0);
+close_ui.Text = 'x';
+close_ui.Name = 'close_ui';
+close_ui.Position = UDim2.new(0.938769758, 0, -0.001, 0);
+close_ui.Size = UDim2.new(0.060577817, 0, 0.075, 0);
+close_ui.TextSize = 14;
+close_ui.BackgroundColor3 = Color3.fromRGB(255, 0, 0);
+dp'basic ui created';
+pon.MouseButton1Click:connect(function()
+    set.aup=true;
+    poff.BorderSizePixel=0;
+    pon.BorderSizePixel=1;
+    setNoclip(true);
+    dp'set aup to true; set ui properties';
+end);
+poff.MouseButton1Click:connect(function()
+    set.aup=false;
+    poff.BorderSizePixel=1;
+    pon.BorderSizePixel=0;
+    detachPart();
+    setNoclip(false);
+    dp'set aup to false; set ui properties';
+end);
+son.MouseButton1Click:connect(function()
+    set.aus=true;
+    soff.BorderSizePixel=0;
+    son.BorderSizePixel=1;
+    dp'set aus to true; set ui properties';
+end);
+soff.MouseButton1Click:connect(function()
+    set.aus=false;
+    son.BorderSizePixel=0;
+    soff.BorderSizePixel=1;
+    dp'set aus to false; set ui properties';
+end);
+ron.MouseButton1Click:connect(function()
+    set.aur=true;
+    roff.BorderSizePixel=0;
+    ron.BorderSizePixel=1;
+    dp'set aur to true; set ui properties';
+end);
+roff.MouseButton1Click:connect(function()
+    set.aur=false;
+    roff.BorderSizePixel=1;
+    ron.BorderSizePixel=0;
+    dp'set aur to false; set ui properties';
+end);
+close_ui.MouseButton1Click:connect(function()
+    set.run=false;
+    detachPart();
+    setNoclip(false);
+    ui:remove'';
+    dp'selfkilled process';
+end);
+box1.FocusLost:connect(function(e)
+    if not e then return end;
+    tni=tonumber(box1.Text);
+    if not tni then return end;
+    set.id=tni;
+    dp('set id to '..tni);
+end);
+box0.FocusLost:connect(function(e)
+    if not e then return end;
+    fp(box0.Text);
+end);
+dp'assigned uievents to functions'
+fp=function(q)
+    local function fallback()dp('plr not found with query::'..q);return;end;
+    if not(typeof(q)=='string'and q~='')then fallback''end;
+    for _,p in pairs(game.Players:children'')do
+        if string.sub(string.lower(p.Name),1,#q)==string.lower(q)or string.sub(string.lower(p.DisplayName),1,#q)==string.lower(q)then
+            set.usr=p.Name;
+            dp('query '..q..' resulted in username of '..p.Name..' (this may conflict as both display name search and username search is on)');
+            return 
+        end
+    end
+    coroutine.resume(coroutine.create(function()--minuses of those is that it's yielded by ypcall nodes
+        box0.Text='not found'
+        dp('usr not found with query '..q);
+        task.wait(1)
+        box0.Text=''
+    end))
+    return
 end
-
-local function safe(label, fn, ...)
-	local ok, err = pcall(fn, ...)
-	if not ok then
-		local msg = "[ERROR " .. tostring(label) .. "] " .. tostring(err)
-		pushLog(msg)
-		setStatus(msg)
-	end
-	return ok, err
-end
-
-local function copyLogs()
-	local text = table.concat(LOG_BUFFER, "\n")
-	if text == "" then text = "[SprayWeld] no logs" end
-	local copied = false
-	if type(setclipboard) == "function" then
-		copied = pcall(setclipboard, text)
-	elseif type(toclipboard) == "function" then
-		copied = pcall(toclipboard, text)
-	elseif type(set_clipboard) == "function" then
-		copied = pcall(set_clipboard, text)
-	end
-	setStatus(copied and "Logs copied" or "Clipboard unavailable")
-end
-
--- =========================
--- HELPERS
--- =========================
-local function getRoot(char)
-	if not char then return nil end
-	return char:FindFirstChild("HumanoidRootPart")
-		or char:FindFirstChild("Torso")
-		or char:FindFirstChild("UpperTorso")
-end
-
-local function getHum(char)
-	if not char then return nil end
-	return char:FindFirstChildOfClass("Humanoid")
-end
-
-local function isAlive(char)
-	local r = getRoot(char)
-	local h = getHum(char)
-	return r ~= nil and h ~= nil and h.Health > 0
-end
-
-local function weld(part, targetPart)
-	pcall(function()
-		if type(sethiddenproperty) ~= "function" then return end
-		if type(InstanceHandle) == "table" and type(InstanceHandle.new) == "function" then
-			sethiddenproperty(part, "PhysicsRepRootRef", InstanceHandle.new(targetPart or part))
-		end
-	end)
-end
-
-local function isSprayTool(obj)
-	return obj and obj:IsA("Tool") and tostring(obj.Name):lower():find("spray") ~= nil
-end
-
-local function findSpray(container)
-	if not container then return nil end
-
-	for _, n in ipairs({ "SprayPaint", "Spray Paint", "Spraypaint", "Spray" }) do
-		local f = container:FindFirstChild(n)
-		if f and f:IsA("Tool") then return f end
-	end
-
-	for _, o in ipairs(container:GetChildren()) do
-		if isSprayTool(o) then return o end
-	end
-
-	local ok, kids = pcall(function() return container:GetDescendants() end)
-	if ok and kids then
-		for _, o in ipairs(kids) do
-			if isSprayTool(o) then return o end
-		end
-	end
-
-	return nil
-end
-
-local function getBackpack()
-	return LocalPlayer:FindFirstChildOfClass("Backpack") or LocalPlayer:FindFirstChild("Backpack")
-end
-
-local function getStarterGear()
-	return LocalPlayer:FindFirstChildOfClass("StarterGear") or LocalPlayer:FindFirstChild("StarterGear")
-end
-
-local function ensureSpray()
-	local char = LocalPlayer.Character
-	local bp = getBackpack()
-	local sg = getStarterGear()
-
-	local owned = findSpray(char) or findSpray(bp) or findSpray(sg)
-	if owned then
-		if sg and owned.Parent ~= sg and not findSpray(sg) then
-			pcall(function() owned:Clone().Parent = sg end)
-		end
-		return owned
-	end
-
-	for _, container in ipairs({ ReplicatedStorage, StarterPack, Workspace, game:GetService("Lighting") }) do
-		local source = findSpray(container)
-		if source then
-			local clone = source:Clone()
-			clone.Parent = bp or LocalPlayer
-			if sg then
-				pcall(function() source:Clone().Parent = sg end)
-			end
-			pushLog("Cloned SprayPaint from " .. container.Name)
-			return clone
-		end
-	end
-
-	return nil
-end
-
-local function getEquippedSpray()
-	local tool = findSpray(LocalPlayer.Character)
-	if tool then return tool end
-
-	local hum = getHum(LocalPlayer.Character)
-	if not hum then return nil end
-
-	tool = ensureSpray()
-	if not tool then return nil end
-
-	pcall(function() hum:EquipTool(tool) end)
-	return findSpray(LocalPlayer.Character) or tool
-end
-
-local function getUseSprayRemote(tool)
-	if not tool then return nil end
-
-	local sc = tool:FindFirstChild("SprayClient")
-	if sc then
-		local u = sc:FindFirstChild("UseSpray")
-		if u and (u:IsA("RemoteEvent") or u:IsA("RemoteFunction")) then return u end
-	end
-
-	local d = tool:FindFirstChild("UseSpray", true)
-	if d and (d:IsA("RemoteEvent") or d:IsA("RemoteFunction")) then return d end
-
-	return nil
-end
-
-local rayParams = RaycastParams.new()
-rayParams.FilterType = Enum.RaycastFilterType.Exclude or Enum.RaycastFilterType.Blacklist
-rayParams.IgnoreWater = true
-
-local function getGroundUnder(targetChar)
-	local tr = getRoot(targetChar)
-	local lc = LocalPlayer.Character
-	if not tr or not lc then return nil end
-
-	rayParams.FilterDescendantsInstances = { lc, targetChar }
-
-	local origin = tr.Position
-	local res = Workspace:Raycast(origin, Vector3.new(0, -60, 0), rayParams)
-	if not res then
-		origin = tr.Position + Vector3.new(0, 3, 0)
-		res = Workspace:Raycast(origin, Vector3.new(0, -70, 0), rayParams)
-	end
-	if not res or not res.Instance then return nil end
-
-	local hp = res.Position
-	return {
-		part = res.Instance,
-		hit = hp,
-		cf = CFrame.lookAt(hp, hp + res.Normal),
-		origin = origin,
-	}
-end
-
-local function fireSpray(remote, ground)
-	-- UseSpray:FireServer(assetId, sprayCFrame, originPosition)
-	local args = { state.sprayAssetId, ground.cf, ground.origin }
-	if remote:IsA("RemoteEvent") then
-		remote:FireServer(unpackFn(args))
-	else
-		return remote:InvokeServer(unpackFn(args))
-	end
-end
-
-local function sprayTick()
-	if not state.target then return end
-	if not isAlive(state.target.Character) then return end
-	if not isAlive(LocalPlayer.Character) then return end
-
-	local tool = getEquippedSpray()
-	local remote = getUseSprayRemote(tool)
-	if not remote then return end
-
-	local ground = getGroundUnder(state.target.Character)
-	if not ground then return end
-
-	fireSpray(remote, ground)
-	fireCount = fireCount + 1
-	refreshUI()
-end
-
--- =========================
--- NOCLIP
--- =========================
-local function startNoclip()
-	if noclipConn then return end
-	noclipConn = RunService.Stepped:Connect(function()
-		local char = LocalPlayer.Character
-		if not char then return end
-		for _, part in ipairs(char:GetDescendants()) do
-			if part:IsA("BasePart") and part.CanCollide then
-				part.CanCollide = false
-			end
-		end
-	end)
-end
-
-local function stopNoclip()
-	if noclipConn then
-		noclipConn:Disconnect()
-		noclipConn = nil
-	end
-end
-
--- =========================
--- ACTIONS
--- =========================
-local function stopAttach(restore)
-	if attachConn then attachConn:Disconnect(); attachConn = nil end
-
-	pcall(function()
-		local root = getRoot(LocalPlayer.Character)
-		if root then
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.AssemblyAngularVelocity = Vector3.zero
-			root.Velocity = Vector3.zero
-			root.RotVelocity = Vector3.zero
-			weld(root, root)
-			if restore and savedCF then root.CFrame = savedCF end
-		end
-		local hum = getHum(LocalPlayer.Character)
-		if hum and savedPlatform ~= nil then hum.PlatformStand = savedPlatform end
-	end)
-
-	savedCF = nil
-	savedPlatform = nil
-	state.attach = false
-	refreshUI()
-end
-
-local function startAttach()
-	if attachConn then attachConn:Disconnect(); attachConn = nil end
-
-	if not state.target then
-		setStatus("Select a target first")
-		return
-	end
-
-	local root = getRoot(LocalPlayer.Character)
-	local hum = getHum(LocalPlayer.Character)
-	local tr = getRoot(state.target.Character)
-
-	if not (root and hum and tr) then
-		setStatus("Missing root/humanoid")
-		return
-	end
-
-	savedCF = root.CFrame
-	savedPlatform = hum.PlatformStand
-	state.attach = true
-
-	pcall(function() hum.PlatformStand = true end)
-
-	attachConn = RunService.Heartbeat:Connect(function()
-		pcall(function()
-			local lc = LocalPlayer.Character
-			local h = getHum(lc)
-			if not h or h.Health <= 0 then
-				return -- don't move the corpse while dead
-			end
-			h.PlatformStand = true
-
-			local r = getRoot(lc)
-			local t = getRoot(state.target and state.target.Character)
-			if not (r and t) then return end
-
-			r.CFrame = CFrame.new(t.Position + Vector3.new(0, state.underY, 0))
-			r.AssemblyLinearVelocity = Vector3.zero
-			r.AssemblyAngularVelocity = Vector3.zero
-			r.Velocity = Vector3.zero
-			r.RotVelocity = Vector3.zero
-			weld(r, t)
-		end)
-	end)
-
-	setStatus("Attached under " .. state.target.Name)
-	refreshUI()
-end
-
-local function stopSpray()
-	state.spray = false
-	if sprayConn then sprayConn:Disconnect(); sprayConn = nil end
-	sprayAcc = 0
-	refreshUI()
-end
-
-local function startSpray()
-	stopSpray()
-
-	if not state.target then
-		setStatus("Select a target first")
-		return
-	end
-
-	pcall(ensureSpray)
-
-	state.spray = true
-	sprayAcc = 0
-
-	sprayConn = RunService.Heartbeat:Connect(function(dt)
-		if not state.spray then return end
-		sprayAcc = sprayAcc + dt
-		if sprayAcc < state.interval then return end
-		sprayAcc = 0
-		safe("sprayTick", sprayTick)
-	end)
-
-	setStatus("Spraying under " .. state.target.Name)
-	refreshUI()
-end
-
-local function killLocal()
-	local char = LocalPlayer.Character
-	local hum = getHum(char)
-	if not hum or hum.Health <= 0 then return end
-
-	pcall(function() hum:ChangeState(Enum.HumanoidStateType.Dead) end)
-	hum.Health = 0
-	pcall(function() if char then char:BreakJoints() end end)
-end
-
-local function waitAliveFor(timeout, keepGoing)
-	local deadline = os.clock() + timeout
-	while os.clock() < deadline do
-		if isAlive(LocalPlayer.Character) then
-			return LocalPlayer.Character
-		end
-		if keepGoing and not keepGoing() then
-			return nil
-		end
-		task.wait(0.05)
-	end
-	return nil
-end
-
-local function stopAuto()
-	state.autoLoop = false
-	autoThread = nil
-	refreshUI()
-end
-
-local function startAuto()
-	if state.autoLoop then return end
-
-	if not state.target then
-		setStatus("Select a target first")
-		return
-	end
-
-	state.autoLoop = true
-
-	if not state.noclip then
-		startNoclip()
-		state.noclip = true
-	end
-
-	if not state.attach then safe("autoAttach", startAttach) end
-	if not state.spray then safe("autoSpray", startSpray) end
-
-	autoThread = task.spawn(function()
-		while state.autoLoop do
-			if state.target and isAlive(state.target.Character) then
-				if not state.attach then safe("autoAttach", startAttach) end
-				if not state.spray then safe("autoSpray", startSpray) end
-
-				local char = waitAliveFor(10, function() return state.autoLoop end)
-				if char and state.autoLoop then
-					local startCount = fireCount
-					local perLife = state.spraysPerLife or 8
-					local deadline = os.clock() + math.max(1.2, (state.interval or 0.05) * (perLife + 3))
-
-					while state.autoLoop and isAlive(LocalPlayer.Character)
-						and (fireCount - startCount) < perLife
-						and os.clock() < deadline do
-						task.wait(0.03)
-					end
-
-					task.wait(0.06) -- let the last spray land before dying
-
-					if state.autoLoop and isAlive(LocalPlayer.Character) then
-						killLocal()
-					end
-				end
-			else
-				task.wait(0.2)
-			end
-
-			task.wait(0.05)
-		end
-	end)
-
-	setStatus("Auto reset ON - spamming under target")
-	refreshUI()
-end
-
-local function setTarget(input)
-	if input and type(input) == "userdata" and input:IsA("Player") then
-		state.target = input
-	else
-		local q = tostring(input or ""):lower()
-		state.target = nil
-		for _, p in ipairs(Players:GetPlayers()) do
-			if p ~= LocalPlayer then
-				local n = p.Name:lower()
-				local d = tostring(p.DisplayName or p.Name):lower()
-				if n == q or d == q or n:sub(1, #q) == q or d:sub(1, #q) == q then
-					state.target = p
-					break
-				end
-			end
-		end
-	end
-
-	setStatus(state.target and ("Target: " .. state.target.Name) or "Target not found")
-	refreshUI()
-	return state.target
-end
-
-local function setAsset(input)
-	local digits = tostring(input or ""):match("-?%d+")
-	local id = tonumber(digits)
-	if id and id ~= 0 then
-		state.sprayAssetId = id
-		setStatus("Decal ID set to " .. tostring(id))
-	else
-		setStatus("Invalid decal ID")
-	end
-	return state.sprayAssetId
-end
-
--- =========================
--- CONSOLE FALLBACK API
--- =========================
-genv.SprayWeld = {
-	State = state,
-	SetTarget = setTarget,
-	SetAsset = setAsset,
-	StartAttach = function() safe("startAttach", startAttach) end,
-	StopAttach = function() safe("stopAttach", stopAttach, true) end,
-	StartSpray = function() safe("startSpray", startSpray) end,
-	StopSpray = function() safe("stopSpray", stopSpray) end,
-	StartAuto = function() safe("startAuto", startAuto) end,
-	StopAuto = function() safe("stopAuto", stopAuto) end,
-	StopAll = function() stopAuto(); stopSpray(); stopAttach(true) end,
-	CopyLogs = copyLogs,
-}
-_G.SprayWeld = genv.SprayWeld
-
--- =========================
--- GUI
--- =========================
-local function getUIParent()
-	if type(gethui) == "function" then
-		local ok, h = pcall(gethui)
-		if ok and h then return h end
-	end
-	local ok, cg = pcall(function() return game:GetService("CoreGui") end)
-	if ok and cg then return cg end
-	return LocalPlayer:WaitForChild("PlayerGui", 5)
-end
-
-local function killOld(name)
-	pcall(function()
-		local p = getUIParent()
-		local o = p and p:FindFirstChild(name)
-		if o then o:Destroy() end
-	end)
-	pcall(function()
-		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-		local o = pg and pg:FindFirstChild(name)
-		if o then o:Destroy() end
-	end)
-end
-
-killOld("SprayWeldGui")
-
-local parent = getUIParent()
-if not parent then
-	warn("[SprayWeld] no UI parent available")
-	return
-end
-
-local gui = Instance.new("ScreenGui")
-gui.Name = "SprayWeldGui"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.DisplayOrder = 999
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = parent
-
-local main = Instance.new("Frame")
-main.Name = "Main"
-main.Size = UDim2.new(0, 270, 0, 400)
-main.Position = UDim2.new(0, 16, 0, 60)
-main.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
-main.BorderSizePixel = 0
-main.Parent = gui
-
-local mainCorner = Instance.new("UICorner")
-mainCorner.CornerRadius = UDim.new(0, 9)
-mainCorner.Parent = main
-
-local title = Instance.new("TextLabel")
-title.Name = "DragTitle"
-title.Size = UDim2.new(1, 0, 0, 28)
-title.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
-title.Text = "Spray Under Target  [drag]"
-title.TextColor3 = Color3.fromRGB(255, 255, 255)
-title.TextSize = 14
-title.Font = Enum.Font.GothamBold
-title.Parent = main
-
-local function makeButton(name, text, pos, size, onClick)
-	local btn = Instance.new("TextButton")
-	btn.Name = name
-	btn.Size = size
-	btn.Position = pos
-	btn.Text = text
-	btn.Font = Enum.Font.GothamBold
-	btn.TextSize = 12
-	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	btn.BackgroundColor3 = Color3.fromRGB(45, 45, 52)
-	btn.BorderSizePixel = 0
-	btn.ZIndex = 1
-	btn.Parent = main
-
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 6)
-	c.Parent = btn
-
-	local last = 0
-	local function handle()
-		local now = os.clock()
-		if now - last < 0.15 then return end
-		last = now
-		safe(name, onClick)
-	end
-
-	btn.MouseButton1Click:Connect(handle)
-	btn.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch then handle() end
-	end)
-
-	return btn
-end
-
-local targetLabel = Instance.new("TextLabel")
-targetLabel.Size = UDim2.new(1, -20, 0, 14)
-targetLabel.Position = UDim2.new(0, 10, 0, 32)
-targetLabel.BackgroundTransparency = 1
-targetLabel.Text = "Target player"
-targetLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
-targetLabel.TextSize = 11
-targetLabel.Font = Enum.Font.Gotham
-targetLabel.TextXAlignment = Enum.TextXAlignment.Left
-targetLabel.Parent = main
-
-local dropdown = Instance.new("ScrollingFrame")
-dropdown.Name = "TargetList"
-dropdown.Size = UDim2.new(1, -20, 0, 120)
-dropdown.Position = UDim2.new(0, 10, 0, 80)
-dropdown.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
-dropdown.BorderSizePixel = 0
-dropdown.ScrollBarThickness = 5
-dropdown.Visible = false
-dropdown.ZIndex = 20
-dropdown.CanvasSize = UDim2.new(0, 0, 0, 0)
-dropdown.Parent = main
-
-local ddCorner = Instance.new("UICorner")
-ddCorner.CornerRadius = UDim.new(0, 6)
-ddCorner.Parent = dropdown
-
-local function rebuildDropdown()
-	for _, child in ipairs(dropdown:GetChildren()) do
-		if child:IsA("TextButton") then child:Destroy() end
-	end
-
-	local players = {}
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= LocalPlayer then players[#players + 1] = p end
-	end
-
-	if #players == 0 then
-		local none = Instance.new("TextButton")
-		none.Size = UDim2.new(1, -6, 0, 30)
-		none.Position = UDim2.new(0, 3, 0, 3)
-		none.Text = "No players"
-		none.TextColor3 = Color3.fromRGB(255, 255, 255)
-		none.BackgroundColor3 = Color3.fromRGB(45, 45, 52)
-		none.Font = Enum.Font.Gotham
-		none.TextSize = 12
-		none.ZIndex = 21
-		none.Parent = dropdown
-		dropdown.CanvasSize = UDim2.new(0, 0, 0, 36)
-		return
-	end
-
-	for i, p in ipairs(players) do
-		local b = Instance.new("TextButton")
-		b.Size = UDim2.new(1, -6, 0, 30)
-		b.Position = UDim2.new(0, 3, 0, 3 + (i - 1) * 34)
-		b.Text = tostring(p.DisplayName or p.Name) .. " (@" .. p.Name .. ")"
-		b.TextColor3 = Color3.fromRGB(255, 255, 255)
-		b.BackgroundColor3 = Color3.fromRGB(45, 45, 52)
-		b.Font = Enum.Font.Gotham
-		b.TextSize = 12
-		b.ZIndex = 21
-		b.Parent = dropdown
-
-		local fired = 0
-		local function choose()
-			local now = os.clock()
-			if now - fired < 0.15 then return end
-			fired = now
-			safe("setTarget", setTarget, p)
-			dropdown.Visible = false
-		end
-		b.MouseButton1Click:Connect(choose)
-		b.InputBegan:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.Touch then choose() end
-		end)
-	end
-
-	dropdown.CanvasSize = UDim2.new(0, 0, 0, #players * 34 + 8)
-end
-
-targetBtn = makeButton("TargetDropdown", "Target: none", UDim2.new(0, 10, 0, 48), UDim2.new(1, -20, 0, 30), function()
-	rebuildDropdown()
-	dropdown.Visible = not dropdown.Visible
-end)
-
--- Decal / asset ID input
-local decalLabel = Instance.new("TextLabel")
-decalLabel.Size = UDim2.new(1, -20, 0, 12)
-decalLabel.Position = UDim2.new(0, 10, 0, 84)
-decalLabel.BackgroundTransparency = 1
-decalLabel.Text = "Decal / Asset ID (press Enter to apply)"
-decalLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
-decalLabel.TextSize = 11
-decalLabel.Font = Enum.Font.Gotham
-decalLabel.TextXAlignment = Enum.TextXAlignment.Left
-decalLabel.Parent = main
-
-decalBox = Instance.new("TextBox")
-decalBox.Size = UDim2.new(1, -20, 0, 26)
-decalBox.Position = UDim2.new(0, 10, 0, 98)
-decalBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
-decalBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-decalBox.PlaceholderText = "e.g. 80373024 or rbxassetid://80373024"
-decalBox.Text = tostring(state.sprayAssetId)
-decalBox.TextSize = 12
-decalBox.Font = Enum.Font.Gotham
-decalBox.ClearTextOnFocus = false
-decalBox.Parent = main
-
-local decalCorner = Instance.new("UICorner")
-decalCorner.CornerRadius = UDim.new(0, 5)
-decalCorner.Parent = decalBox
-
-decalBox.FocusLost:Connect(function()
-	safe("setAsset", setAsset, decalBox.Text)
-	decalBox.Text = tostring(state.sprayAssetId)
-end)
-
-attachBtn = makeButton("AttachToggle", "Attach Under Target: OFF", UDim2.new(0, 10, 0, 130), UDim2.new(1, -20, 0, 30), function()
-	if state.attach then
-		stopAttach(true)
-		setStatus("Detached")
-	else
-		startAttach()
-	end
-	refreshUI()
-end)
-
-sprayBtn = makeButton("SprayToggle", "Spray Under Target: OFF", UDim2.new(0, 10, 0, 164), UDim2.new(1, -20, 0, 30), function()
-	if state.spray then
-		stopSpray()
-		setStatus("Spray stopped")
-	else
-		startSpray()
-	end
-	refreshUI()
-end)
-
-autoBtn = makeButton("AutoToggle", "Auto Reset + Spam: OFF", UDim2.new(0, 10, 0, 198), UDim2.new(1, -20, 0, 30), function()
-	if state.autoLoop then
-		stopAuto()
-		setStatus("Auto reset OFF")
-	else
-		startAuto()
-	end
-	refreshUI()
-end)
-
-noclipBtn = makeButton("NoclipToggle", "Noclip: ON", UDim2.new(0, 10, 0, 232), UDim2.new(1, -20, 0, 30), function()
-	if state.noclip then
-		stopNoclip()
-		state.noclip = false
-		setStatus("Noclip OFF")
-	else
-		startNoclip()
-		state.noclip = true
-		setStatus("Noclip ON")
-	end
-	refreshUI()
-end)
-
-local intervalLabel = Instance.new("TextLabel")
-intervalLabel.Size = UDim2.new(0, 120, 0, 12)
-intervalLabel.Position = UDim2.new(0, 10, 0, 268)
-intervalLabel.BackgroundTransparency = 1
-intervalLabel.Text = "Interval (s)"
-intervalLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
-intervalLabel.TextSize = 11
-intervalLabel.Font = Enum.Font.Gotham
-intervalLabel.TextXAlignment = Enum.TextXAlignment.Left
-intervalLabel.Parent = main
-
-local intervalBox = Instance.new("TextBox")
-intervalBox.Size = UDim2.new(0, 120, 0, 24)
-intervalBox.Position = UDim2.new(0, 10, 0, 281)
-intervalBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
-intervalBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-intervalBox.Text = tostring(state.interval)
-intervalBox.TextSize = 12
-intervalBox.Font = Enum.Font.Gotham
-intervalBox.Parent = main
-
-local intervalCorner = Instance.new("UICorner")
-intervalCorner.CornerRadius = UDim.new(0, 5)
-intervalCorner.Parent = intervalBox
-
-intervalBox.FocusLost:Connect(function()
-	local n = tonumber(intervalBox.Text)
-	if n then
-		state.interval = math.clamp(n, 0.01, 1)
-	else
-		setStatus("Bad interval number")
-	end
-	intervalBox.Text = tostring(state.interval)
-end)
-
-local offsetLabel = Instance.new("TextLabel")
-offsetLabel.Size = UDim2.new(0, 120, 0, 12)
-offsetLabel.Position = UDim2.new(0, 140, 0, 268)
-offsetLabel.BackgroundTransparency = 1
-offsetLabel.Text = "Under Y offset"
-offsetLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
-offsetLabel.TextSize = 11
-offsetLabel.Font = Enum.Font.Gotham
-offsetLabel.TextXAlignment = Enum.TextXAlignment.Left
-offsetLabel.Parent = main
-
-local offsetBox = Instance.new("TextBox")
-offsetBox.Size = UDim2.new(0, 120, 0, 24)
-offsetBox.Position = UDim2.new(0, 140, 0, 281)
-offsetBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
-offsetBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-offsetBox.Text = tostring(state.underY)
-offsetBox.TextSize = 12
-offsetBox.Font = Enum.Font.Gotham
-offsetBox.Parent = main
-
-local offsetCorner = Instance.new("UICorner")
-offsetCorner.CornerRadius = UDim.new(0, 5)
-offsetCorner.Parent = offsetBox
-
-offsetBox.FocusLost:Connect(function()
-	local n = tonumber(offsetBox.Text)
-	if n then
-		state.underY = math.clamp(n, -8, -1)
-	else
-		setStatus("Bad offset number")
-	end
-	offsetBox.Text = tostring(state.underY)
-end)
-
-countLabel = Instance.new("TextLabel")
-countLabel.Size = UDim2.new(1, -20, 0, 16)
-countLabel.Position = UDim2.new(0, 10, 0, 311)
-countLabel.BackgroundTransparency = 1
-countLabel.Text = "Sprays fired: 0"
-countLabel.TextColor3 = Color3.fromRGB(150, 220, 255)
-countLabel.TextSize = 11
-countLabel.Font = Enum.Font.Gotham
-countLabel.TextXAlignment = Enum.TextXAlignment.Left
-countLabel.Parent = main
-
-local stopAllBtn = makeButton("StopAll", "Stop All", UDim2.new(0, 10, 0, 331), UDim2.new(0, 120, 0, 30), function()
-	stopAuto()
-	stopSpray()
-	stopAttach(true)
-	setStatus("Stopped all")
-	refreshUI()
-end)
-
-local copyBtn = makeButton("CopyLogs", "Copy Logs", UDim2.new(0, 140, 0, 331), UDim2.new(0, 120, 0, 30), copyLogs)
-
-statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, -20, 0, 28)
-statusLabel.Position = UDim2.new(0, 10, 0, 367)
-statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "Ready"
-statusLabel.TextColor3 = Color3.fromRGB(255, 200, 120)
-statusLabel.TextSize = 11
-statusLabel.Font = Enum.Font.Gotham
-statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-statusLabel.TextWrapped = true
-statusLabel.Parent = main
-
--- drag
-local dragging = false
-local dragStart = nil
-local startPos = nil
-
-title.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = true
-		dragStart = input.Position
-		startPos = main.Position
-	end
-end)
-
-title.InputChanged:Connect(function(input)
-	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) and dragStart then
-		local delta = input.Position - dragStart
-		main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-	end
-end)
-
-title.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = false
-	end
-end)
-
--- enable noclip by default
-startNoclip()
-state.noclip = true
-
-refreshUI()
-setStatus("Ready - set decal ID, pick target, tap Auto Reset + Spam")
-warn("[SprayWeld] loaded")
+isf=function()
+    --waits till char is alive and is finished loading; also init character
+    local s=os.clock'';
+    repeat task.wait()until lp.Character~=nil;
+    hrp=lp.Character:waitForChild('HumanoidRootPart',5)
+    dp'isf codeblock end';
+    return lp.Character;
+end;
+eg=function(c) --equip gear  
+game:service'ReplicatedStorage'.Remotes.Extras.ReplicateToy:InvokeServer'SprayPaint';
+if c~=lp.Character then return 1; end
+c:waitForChild('Humanoid',1):EquipTool(lp.Backpack:waitForChild('SprayPaint',1));
+dp'equipped gear';
+gear=c:waitForChild('SprayPaint',5)
+    return 0;
+end;
+sp=function(c)
+    if c~=lp.Character then return 1; end;dp'1'
+    if not(c:FindFirstChildWhichIsA('Tool'))then return 1; end;dp'2'
+    --cf,v3
+    local root=c:FindFirstChild'HumanoidRootPart';dp'3'
+    if not root then dp'didnt find root; abort';return 1;end;dp'4'
+
+    -- spray under the target when attached, otherwise under ourselves
+    local refPos = root.Position
+    local tchar = nil
+    if set.aup == true and set.usr ~= 'placeholder' then
+        local tp = game:service'Players':findFirstChild(set.usr)
+        tchar = tp and tp.Character
+        local tr = tchar and tchar:FindFirstChild('HumanoidRootPart')
+        if tr then refPos = tr.Position end
+    end
+
+    local ignore = {c}
+    if tchar then table.insert(ignore, tchar) end
+
+    local pr=RaycastParams.new();dp'5'
+    pr.FilterDescendantsInstances=ignore;dp'6'
+    pr.FilterType=Enum.RaycastFilterType.Exclude;dp'7'
+    pr.IgnoreWater=true;dp'8'
+    local op=refPos;dp'9'
+    local res=workspace:Raycast(refPos + Vector3.new(0,2,0),Vector3.new(0,-500,0),pr);dp'10'
+    if not res then
+        dp'no raycast render; using method 2';dp'12'
+        res=workspace:Raycast(refPos+Vector3.new(0,4,0),Vector3.new(0,-70,0),pr);dp'13'
+        if not res then dp'still no raycast render';return 1;end;dp'14'
+    end;dp'999'
+    if not res.Instance then dp'no ground?';return 0;end;dp'15'
+    local hp=res.Position;dp'16'
+    local nr=res.Normal;dp'17'
+    local cf=CFrame.lookAt(hp,hp+nr);dp'18'
+    coroutine.resume(coroutine.create(function()c.SprayPaint.SprayClient.GetAssetApproved:InvokeServer(set.id);end))dp'19'
+    wait(.2);dp'26'
+    c.SprayPaint.SprayClient.UseSpray:FireServer(set.id,cf,op);dp'20'
+    dp('sent event with CFrame::'..tostring(cf)..',v3::'..tostring(op)..',id::'..tostring(set.id));dp'21'
+    return 0;
+end;
+dp'finished initializing functions';
+conn=game:service'RunService'.RenderStepped:connect(function(t)
+    if(set.aup==true and set.usr~='placeholder')then
+        local tp = game:service'Players':findFirstChild(set.usr)
+        if not tp then
+            set.aup=false;
+            set.usr='placeholder'
+            poff.BorderSizePixel=1;
+            pon.BorderSizePixel=0;
+            detachPart();
+            setNoclip(false);
+            coroutine.resume(coroutine.create(function()
+                box0.Text='not found/left';
+                task.wait(1)
+                box0.Text='';
+            end))
+            return;
+        else
+            local tc = tp.Character
+            local tr = tc and tc:FindFirstChild('HumanoidRootPart')
+            local mc = lp.Character
+            local mr = mc and mc:FindFirstChild('HumanoidRootPart')
+            local hum = mc and mc:FindFirstChildOfClass('Humanoid')
+            if tr and mr and hum then
+                wasAup = true
+                hum.PlatformStand = true
+                -- noclip so we never shove the target
+                for _,part in ipairs(mc:GetDescendants()) do
+                    if part:IsA('BasePart') then
+                        part.CanCollide = false
+                    end
+                end
+                -- place underneath the target + weld physics to them
+                mr.CFrame = CFrame.new(tr.Position + Vector3.new(0, underY, 0))
+                mr.AssemblyLinearVelocity = Vector3.zero
+                mr.AssemblyAngularVelocity = Vector3.zero
+                mr.Velocity = Vector3.zero
+                mr.RotVelocity = Vector3.zero
+                attachPart(mr, tr)
+            end
+        end;
+    else
+        if wasAup then
+            wasAup = false
+            detachPart()
+            dp'detached (aup off)'
+        end
+    end;
+    if(set.run==false)then conn:disconnect'';end;
+end);
+dp'finished connection linking init';
+while task.wait()do
+    if(set.run==false)then break;end 
+    if(set.aus==true)then
+        dp'beginning c init';
+        c=isf();
+        dp'found character';
+        if c~=lp.Character then continue; end
+        dp'8';
+        if not(c:FindFirstChildWhichIsA('Tool'))then
+            dp'NOT FOUND TOOL';
+            z=eg(c);
+            dp'eg exec end';
+            if(z==1)then continue;end;
+            dp'equipped gear i think';
+        end
+        dp'9';
+        
+q=sp(c);
+        dp'sprayed?';
+        if(q==1)then dp'couldn\'t spray for some reason stated before in output logs...';end;
+        if(set.aur==true)then
+            c.Humanoid.Health=0;
+        else
+            wait(0.2)
+        end;
+    end;
+end;
