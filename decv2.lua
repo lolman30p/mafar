@@ -11,7 +11,7 @@ lp=game.Players.LocalPlayer
 fp=nil
 conn=nil
 local wasAup=false
-local underY=-7 -- negative = underneath the target (lower = further down)
+local underY=-12 -- negative = underneath the target (lower = further down)
 
 dp=function(x)
 if set.dbgm==true then print('cool menu debug output:: '..x)end
@@ -296,23 +296,34 @@ fp=function(q)
 end
 isf=function()
     --waits till char is alive and is finished loading; also init character
-    local s=os.clock'';
-    repeat task.wait()until lp.Character~=nil;
-    hrp=lp.Character:waitForChild('HumanoidRootPart',5)
+    repeat task.wait() if set.run==false then return nil end until lp.Character~=nil and lp.Character.Parent~=nil;
+    local char = lp.Character
+    local hrp = char:WaitForChild('HumanoidRootPart',5)
+    local hum = char:WaitForChild('Humanoid',5)
+    if not hrp or not hum then return nil end
     dp'isf codeblock end';
-    return lp.Character;
+    return char;
 end;
 eg=function(c) --equip gear  
-game:service'ReplicatedStorage'.Remotes.Extras.ReplicateToy:InvokeServer'SprayPaint';
-if c~=lp.Character then return 1; end
-c:waitForChild('Humanoid',1):EquipTool(lp.Backpack:waitForChild('SprayPaint',1));
-dp'equipped gear';
-gear=c:waitForChild('SprayPaint',5)
+    if c~=lp.Character then return 1; end
+    pcall(function()
+        game:service'ReplicatedStorage'.Remotes.Extras.ReplicateToy:InvokeServer('SprayPaint')
+    end)
+    local hum = c:FindFirstChildOfClass('Humanoid')
+    local backpack = lp:FindFirstChildOfClass('Backpack')
+    if not hum or not backpack then return 1 end
+    local tool = backpack:FindFirstChild('SprayPaint') or backpack:WaitForChild('SprayPaint',2)
+    if not tool then return 1 end
+    pcall(function() hum:EquipTool(tool) end)
+    dp'equipped gear';
+    local gear=c:WaitForChild('SprayPaint',5)
+    if not gear then return 1 end
     return 0;
 end;
 sp=function(c)
     if c~=lp.Character then return 1; end;dp'1'
-    if not(c:FindFirstChildWhichIsA('Tool'))then return 1; end;dp'2'
+    local tool = c:FindFirstChildWhichIsA('Tool')
+    if not tool then return 1; end;dp'2'
     --cf,v3
     local root=c:FindFirstChild'HumanoidRootPart';dp'3'
     if not root then dp'didnt find root; abort';return 1;end;dp'4'
@@ -345,87 +356,107 @@ sp=function(c)
     local hp=res.Position;dp'16'
     local nr=res.Normal;dp'17'
     local cf=CFrame.lookAt(hp,hp+nr);dp'18'
-    coroutine.resume(coroutine.create(function()c.SprayPaint.SprayClient.GetAssetApproved:InvokeServer(set.id);end))dp'19'
-    wait(.2);dp'26'
-    c.SprayPaint.SprayClient.UseSpray:FireServer(set.id,cf,op);dp'20'
+    local sprayClient = tool:FindFirstChild('SprayClient')
+    if not sprayClient then return 1 end
+    local getApproved = sprayClient:FindFirstChild('GetAssetApproved')
+    local useSpray = sprayClient:FindFirstChild('UseSpray')
+    if not useSpray then return 1 end
+    if getApproved then
+        pcall(function() getApproved:InvokeServer(set.id) end)
+    end
+    dp'19'
+    task.wait(.2);dp'26'
+    local okFire = pcall(function() useSpray:FireServer(set.id,cf,op) end);dp'20'
+    if not okFire then return 1 end
     dp('sent event with CFrame::'..tostring(cf)..',v3::'..tostring(op)..',id::'..tostring(set.id));dp'21'
     return 0;
 end;
 dp'finished initializing functions';
 conn=game:service'RunService'.RenderStepped:connect(function(t)
-    if(set.aup==true and set.usr~='placeholder')then
-        local tp = game:service'Players':findFirstChild(set.usr)
-        if not tp then
-            set.aup=false;
-            set.usr='placeholder'
-            poff.BorderSizePixel=1;
-            pon.BorderSizePixel=0;
-            detachPart();
-            setNoclip(false);
-            coroutine.resume(coroutine.create(function()
-                box0.Text='not found/left';
-                task.wait(1)
-                box0.Text='';
-            end))
-            return;
-        else
-            local tc = tp.Character
-            local tr = tc and tc:FindFirstChild('HumanoidRootPart')
-            local mc = lp.Character
-            local mr = mc and mc:FindFirstChild('HumanoidRootPart')
-            local hum = mc and mc:FindFirstChildOfClass('Humanoid')
-            if tr and mr and hum then
-                wasAup = true
-                hum.PlatformStand = true
-                -- noclip so we never shove the target
-                for _,part in ipairs(mc:GetDescendants()) do
-                    if part:IsA('BasePart') then
-                        part.CanCollide = false
+    local ok, err = pcall(function()
+        if(set.aup==true and set.usr~='placeholder')then
+            local tp = game:service'Players':findFirstChild(set.usr)
+            if not tp then
+                set.aup=false;
+                set.usr='placeholder'
+                poff.BorderSizePixel=1;
+                pon.BorderSizePixel=0;
+                detachPart();
+                setNoclip(false);
+                coroutine.resume(coroutine.create(function()
+                    box0.Text='not found/left';
+                    task.wait(1)
+                    box0.Text='';
+                end))
+                return;
+            else
+                local tc = tp.Character
+                local tr = tc and tc:FindFirstChild('HumanoidRootPart')
+                local mc = lp.Character
+                local mr = mc and mc:FindFirstChild('HumanoidRootPart')
+                local hum = mc and mc:FindFirstChildOfClass('Humanoid')
+                if tr and mr and hum then
+                    wasAup = true
+                    hum.PlatformStand = true
+                    -- noclip + massless so we never shove the target
+                    for _,part in ipairs(mc:GetDescendants()) do
+                        if part:IsA('BasePart') then
+                            part.CanCollide = false
+                            part.Massless = true
+                        end
                     end
+                    -- place underneath the target + weld physics to them
+                    mr.CFrame = CFrame.new(tr.Position + Vector3.new(0, underY, 0))
+                    mr.AssemblyLinearVelocity = Vector3.zero
+                    mr.AssemblyAngularVelocity = Vector3.zero
+                    mr.Velocity = Vector3.zero
+                    mr.RotVelocity = Vector3.zero
+                    attachPart(mr, tr)
                 end
-                -- place underneath the target + weld physics to them
-                mr.CFrame = CFrame.new(tr.Position + Vector3.new(0, underY, 0))
-                mr.AssemblyLinearVelocity = Vector3.zero
-                mr.AssemblyAngularVelocity = Vector3.zero
-                mr.Velocity = Vector3.zero
-                mr.RotVelocity = Vector3.zero
-                attachPart(mr, tr)
+            end;
+        else
+            if wasAup then
+                wasAup = false
+                detachPart()
+                dp'detached (aup off)'
             end
         end;
-    else
-        if wasAup then
-            wasAup = false
-            detachPart()
-            dp'detached (aup off)'
-        end
-    end;
-    if(set.run==false)then conn:disconnect'';end;
+    end)
+    if not ok and set.dbgm then warn('render err: '..tostring(err)) end
+    if(set.run==false)then conn:Disconnect(); end;
 end);
 dp'finished connection linking init';
 while task.wait()do
     if(set.run==false)then break;end 
-    if(set.aus==true)then
-        dp'beginning c init';
-        c=isf();
-        dp'found character';
-        if c~=lp.Character then continue; end
-        dp'8';
-        if not(c:FindFirstChildWhichIsA('Tool'))then
-            dp'NOT FOUND TOOL';
-            z=eg(c);
-            dp'eg exec end';
-            if(z==1)then continue;end;
-            dp'equipped gear i think';
-        end
-        dp'9';
-        
-q=sp(c);
-        dp'sprayed?';
-        if(q==1)then dp'couldn\'t spray for some reason stated before in output logs...';end;
-        if(set.aur==true)then
-            c.Humanoid.Health=0;
-        else
-            wait(0.2)
+    local okLoop, errLoop = pcall(function()
+        if(set.aus==true)then
+            dp'beginning c init';
+            local c=isf();
+            if not c then return end
+            dp'found character';
+            if c~=lp.Character then return end
+            local hum = c:FindFirstChildOfClass('Humanoid')
+            if not hum or hum.Health <= 0 then return end
+            dp'8';
+            if not(c:FindFirstChildWhichIsA('Tool'))then
+                dp'NOT FOUND TOOL';
+                local z=eg(c);
+                dp'eg exec end';
+                if(z==1)then return end;
+                dp'equipped gear i think';
+            end
+            dp'9';
+            
+            local q=sp(c);
+            dp'sprayed?';
+            if(q==1)then dp'couldn\'t spray for some reason stated before in output logs...';end;
+            if(set.aur==true)then
+                local hum2 = c:FindFirstChildOfClass('Humanoid')
+                if hum2 and hum2.Health > 0 then hum2.Health=0 end
+            else
+                task.wait(0.2)
+            end;
         end;
-    end;
+    end)
+    if not okLoop and set.dbgm then warn('loop err: '..tostring(errLoop)) end
 end;
